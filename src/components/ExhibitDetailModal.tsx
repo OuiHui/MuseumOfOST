@@ -1,0 +1,360 @@
+import React from 'react';
+import {
+  ChevronLeft,
+  ChevronRight,
+  Clock,
+  Disc3,
+  Edit3,
+  ExternalLink,
+  Film,
+  Heart,
+  Music2,
+  ScrollText,
+  Trash2,
+  User,
+  X,
+} from 'lucide-react';
+import type { OstEntry } from '../types/ost';
+import {
+  buildSpotifyEmbedUrl,
+  buildSpotifySearchUrl,
+  completenessScore,
+  formatDuration,
+} from '../utils/spotify';
+import { ArtworkPoster } from './ArtworkPoster';
+
+interface ExhibitDetailModalProps {
+  entry: OstEntry;
+  onClose: () => void;
+  onEdit: (entry: OstEntry) => void;
+  onDelete: (id: string) => void;
+  onToggleFavorite: (id: string) => void;
+  onFilterTag: (kind: 'mood' | 'genre' | 'instrument' | 'composer', value: string) => void;
+  onNavigatePrev?: () => void;
+  onNavigateNext?: () => void;
+}
+
+export const ExhibitDetailModal: React.FC<ExhibitDetailModalProps> = ({
+  entry,
+  onClose,
+  onEdit,
+  onDelete,
+  onToggleFavorite,
+  onFilterTag,
+  onNavigatePrev,
+  onNavigateNext,
+}) => {
+  const pct = completenessScore(entry);
+  const spotifyOpenUrl =
+    entry.spotifyUrl ||
+    (entry.spotifyTrackId
+      ? `https://open.spotify.com/track/${entry.spotifyTrackId}`
+      : buildSpotifySearchUrl(entry.title, entry.composer));
+
+  const handleDelete = () => {
+    onDelete(entry.id);
+    onClose();
+  };
+
+  return (
+    <div className="modal-backdrop" onClick={onClose} role="dialog" aria-modal="true">
+      <div className="modal-surface wide" onClick={(e) => e.stopPropagation()}>
+        <div className="modal-header">
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
+            <span className="catalog-badge">{entry.catalogNumber}</span>
+            <span className="modal-subtitle" style={{ marginTop: 0 }}>
+              {entry.mediaType} Archive · {pct}% Documented
+            </span>
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
+            {onNavigatePrev && (
+              <button type="button" className="btn btn-ghost btn-icon" onClick={onNavigatePrev} title="Previous exhibit">
+                <ChevronLeft size={16} />
+              </button>
+            )}
+            {onNavigateNext && (
+              <button type="button" className="btn btn-ghost btn-icon" onClick={onNavigateNext} title="Next exhibit">
+                <ChevronRight size={16} />
+              </button>
+            )}
+            <button
+              type="button"
+              className={`btn btn-sm ${entry.favorite ? '' : 'btn-ghost'}`}
+              onClick={() => onToggleFavorite(entry.id)}
+              style={entry.favorite ? { borderColor: 'var(--gold)', color: 'var(--gold-bright)' } : undefined}
+            >
+              <Heart size={14} fill={entry.favorite ? 'currentColor' : 'none'} />
+              {entry.favorite ? 'Favorited' : 'Favorite'}
+            </button>
+            <button type="button" className="btn btn-sm" onClick={() => onEdit(entry)}>
+              <Edit3 size={14} /> Edit Notes
+            </button>
+            <button type="button" className="btn btn-ghost btn-icon" onClick={onClose} title="Close">
+              <X size={18} />
+            </button>
+          </div>
+        </div>
+
+        <div
+          className="detail-hero"
+          style={{
+            background: `
+              radial-gradient(ellipse 75% 95% at 15% 20%, hsla(${entry.accentHue}, 52%, 34%, 0.24), transparent 60%),
+              linear-gradient(180deg, #161310 0%, #0f0d0b 100%)
+            `,
+          }}
+        >
+          <div className="detail-top-grid">
+            <div className="detail-art-box">
+              <ArtworkPoster
+                artworkUrl={entry.artworkUrl}
+                sourceTitle={entry.sourceTitle}
+                title={entry.title}
+                accentHue={entry.accentHue}
+                showCaption={!entry.artworkUrl}
+              />
+            </div>
+
+            <div>
+              <h2 className="detail-title">{entry.title}</h2>
+              <p className="detail-film">
+                {entry.sourceTitle || 'Untitled Feature'}
+                {entry.year ? ` (${entry.year})` : ''}
+              </p>
+
+              <div className="detail-meta-strip">
+                <button
+                  type="button"
+                  className="detail-meta-item"
+                  style={{ background: 'none', border: 'none', padding: 0, color: 'var(--ivory)' }}
+                  onClick={() => {
+                    onFilterTag('composer', entry.composer);
+                    onClose();
+                  }}
+                >
+                  <User size={14} style={{ color: 'var(--gold)' }} />
+                  <span style={{ textDecoration: 'underline', textDecorationColor: 'var(--gold-border-strong)' }}>
+                    {entry.composer || 'Unknown Composer'}
+                  </span>
+                </button>
+                {entry.album && (
+                  <span className="detail-meta-item">
+                    <Disc3 size={14} style={{ color: 'var(--gold)' }} />
+                    {entry.album}
+                  </span>
+                )}
+                <span className="detail-meta-item">
+                  <Clock size={14} style={{ color: 'var(--gold)' }} />
+                  {formatDuration(entry.durationMs)}
+                </span>
+                {entry.keySignature && (
+                  <span className="detail-meta-item">
+                    <Music2 size={14} style={{ color: 'var(--gold)' }} />
+                    Key of {entry.keySignature}
+                  </span>
+                )}
+              </div>
+
+              {entry.playlistSource && (
+                <div
+                  style={{
+                    marginTop: '0.8rem',
+                    fontFamily: 'var(--font-mono)',
+                    fontSize: '0.68rem',
+                    letterSpacing: '0.08em',
+                    color: 'var(--muted)',
+                  }}
+                >
+                  SOURCE PLAYLIST: <span style={{ color: 'var(--stone)' }}>{entry.playlistSource}</span>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* Spotify Playback Wing */}
+        <div className="player-section">
+          {entry.spotifyTrackId ? (
+            <div>
+              <iframe
+                title={`Spotify player for ${entry.title}`}
+                src={buildSpotifyEmbedUrl(entry.spotifyTrackId)}
+                width="100%"
+                height="152"
+                frameBorder="0"
+                allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture"
+                loading="lazy"
+                style={{ borderRadius: 12, display: 'block', background: '#121212' }}
+              />
+              <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '0.55rem' }}>
+                <a
+                  href={spotifyOpenUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="btn btn-sm btn-spotify"
+                  style={{ textDecoration: 'none' }}
+                >
+                  <ExternalLink size={12} /> Open in Spotify
+                </a>
+              </div>
+            </div>
+          ) : (
+            <div className="player-placeholder">
+              <div>
+                <div style={{ fontSize: '0.86rem', color: 'var(--ivory)', fontWeight: 500 }}>
+                  No Spotify track link attached yet
+                </div>
+                <div style={{ fontSize: '0.78rem', color: 'var(--muted)', marginTop: 2 }}>
+                  Search for this piece on Spotify, copy the track link, and paste it in Edit Notes to embed the player.
+                </div>
+              </div>
+              <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+                <a
+                  href={spotifyOpenUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="btn btn-sm btn-spotify"
+                  style={{ textDecoration: 'none' }}
+                >
+                  <ExternalLink size={13} /> Find on Spotify
+                </a>
+                <button type="button" className="btn btn-sm" onClick={() => onEdit(entry)}>
+                  Attach Link
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Curatorial Plaques */}
+        <div className="modal-body">
+          <div className="plaque-grid">
+            <section className="plaque">
+              <div className="plaque-header">
+                <span className="plaque-label">
+                  <Film size={13} /> In the Frame — Scene Context
+                </span>
+                {entry.sceneTimestamp && (
+                  <span
+                    style={{
+                      fontFamily: 'var(--font-mono)',
+                      fontSize: '0.67rem',
+                      color: 'var(--gold-bright)',
+                      border: '1px solid var(--gold-border)',
+                      borderRadius: 4,
+                      padding: '0.12rem 0.42rem',
+                    }}
+                  >
+                    @ {entry.sceneTimestamp}
+                  </span>
+                )}
+              </div>
+              {entry.sceneContext ? (
+                <p className="plaque-text">{entry.sceneContext}</p>
+              ) : (
+                <p className="plaque-empty">
+                  Describe the moment in the film where this cue enters, how the camera moves, and what emotional weight it carries.
+                </p>
+              )}
+            </section>
+
+            <section className="plaque">
+              <div className="plaque-header">
+                <span className="plaque-label">
+                  <ScrollText size={13} /> Behind the Score — How It Was Made
+                </span>
+              </div>
+              {entry.makingOfContext ? (
+                <p className="plaque-text">{entry.makingOfContext}</p>
+              ) : (
+                <p className="plaque-empty">
+                  Document studio stories, unusual recording techniques, leitmotif evolution, or collaboration notes between director and composer.
+                </p>
+              )}
+            </section>
+          </div>
+
+          <section className="sonic-palette">
+            <div>
+              <div className="palette-col-label">Moods</div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.36rem' }}>
+                {entry.moods.length > 0 ? (
+                  entry.moods.map((m) => (
+                    <button
+                      key={m}
+                      type="button"
+                      className="tag tag-mood"
+                      onClick={() => {
+                        onFilterTag('mood', m);
+                        onClose();
+                      }}
+                    >
+                      {m}
+                    </button>
+                  ))
+                ) : (
+                  <span style={{ fontSize: '0.78rem', color: 'var(--muted)' }}>Not tagged</span>
+                )}
+              </div>
+            </div>
+
+            <div>
+              <div className="palette-col-label">Genres / Style</div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.36rem' }}>
+                {entry.genres.length > 0 ? (
+                  entry.genres.map((g) => (
+                    <button
+                      key={g}
+                      type="button"
+                      className="tag tag-genre"
+                      onClick={() => {
+                        onFilterTag('genre', g);
+                        onClose();
+                      }}
+                    >
+                      {g}
+                    </button>
+                  ))
+                ) : (
+                  <span style={{ fontSize: '0.78rem', color: 'var(--muted)' }}>Not tagged</span>
+                )}
+              </div>
+            </div>
+
+            <div>
+              <div className="palette-col-label">Instrumentals</div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.36rem' }}>
+                {entry.instruments.length > 0 ? (
+                  entry.instruments.map((inst) => (
+                    <button
+                      key={inst}
+                      type="button"
+                      className="tag tag-instrument"
+                      onClick={() => {
+                        onFilterTag('instrument', inst);
+                        onClose();
+                      }}
+                    >
+                      {inst}
+                    </button>
+                  ))
+                ) : (
+                  <span style={{ fontSize: '0.78rem', color: 'var(--muted)' }}>Not tagged</span>
+                )}
+              </div>
+            </div>
+          </section>
+        </div>
+
+        <div className="modal-footer">
+          <button type="button" className="btn btn-danger btn-sm" onClick={handleDelete}>
+            <Trash2 size={13} /> Remove Exhibit
+          </button>
+          <button type="button" className="btn btn-primary btn-sm" onClick={() => onEdit(entry)}>
+            <Edit3 size={13} /> Edit Curator Notes
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
