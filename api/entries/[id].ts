@@ -7,7 +7,7 @@ import {
   sanitizeEntry,
   sendError,
   stripMongoId,
-} from '../_lib/mongodb';
+} from '../_lib/mongodb.js';
 
 function parseBody(body: unknown): unknown {
   if (typeof body === 'string') {

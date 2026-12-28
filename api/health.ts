@@ -7,7 +7,7 @@ import {
   isAdminProtectionEnabled,
   isArchiveInitialized,
   sendError,
-} from './_lib/mongodb';
+} from './_lib/mongodb.js';
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   if (applyCors(req, res)) return;
