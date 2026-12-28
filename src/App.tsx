@@ -3,11 +3,14 @@ import {
   ArrowDownWideNarrow,
   ArrowUpNarrowWide,
   BookOpen,
+  Cloud,
+  CloudOff,
   Disc3,
   Download,
   FileJson,
   FileSpreadsheet,
   Heart,
+  KeyRound,
   LayoutGrid,
   List,
   MoreVertical,
@@ -45,6 +48,16 @@ import {
   formatDuration,
   isNeedsContext,
 } from './utils/spotify';
+import {
+  deleteRemoteEntry,
+  fetchRemoteEntries,
+  loadAdminToken,
+  replaceRemoteEntries,
+  saveAdminToken,
+  saveRemoteEntry,
+  upsertRemoteEntries,
+  type ApiResult,
+} from './utils/api';
 import {
   exportEntriesToCsv,
   exportEntriesToJson,
@@ -92,11 +105,34 @@ export default function App() {
   const [importOpen, setImportOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [toast, setToast] = useState<{ message: string; undo?: () => void } | null>(null);
+  const [syncStatus, setSyncStatus] = useState<'connecting' | 'cloud' | 'local' | 'error'>(
+    'connecting',
+  );
+  const [adminProtected, setAdminProtected] = useState(false);
 
   const menuRef = useRef<HTMLDivElement | null>(null);
+  const syncStatusRef = useRef(syncStatus);
+  syncStatusRef.current = syncStatus;
 
   const showToast = (message: string, undo?: () => void) => {
     setToast({ message, undo });
+  };
+
+  const handleApiWriteResult = <T,>(result: ApiResult<T>, context: string) => {
+    if (result.status === 'ok') {
+      if (syncStatusRef.current !== 'cloud') setSyncStatus('cloud');
+      return;
+    }
+    if (result.status === 'unavailable') {
+      setSyncStatus('local');
+      return;
+    }
+    if (result.status === 'unauthorized') {
+      showToast(`Admin key required to ${context} in MongoDB (set in ⋮ menu).`);
+      return;
+    }
+    setSyncStatus('error');
+    showToast(`Cloud sync error (${context}): ${result.message}`);
   };
 
   useEffect(() => {
@@ -112,6 +148,37 @@ export default function App() {
   useEffect(() => {
     saveSpotifyAuth(spotifyAuth);
   }, [spotifyAuth]);
+
+  // Hydrate from MongoDB API when deployed on Vercel (falls back to localStorage on static hosts)
+  useEffect(() => {
+    let cancelled = false;
+    fetchRemoteEntries().then(async (result) => {
+      if (cancelled) return;
+      if (result.status === 'ok') {
+        setSyncStatus('cloud');
+        setAdminProtected(Boolean(result.data.adminProtected));
+        if (result.data.initialized || result.data.entries.length > 0) {
+          setEntries(result.data.entries);
+        } else if (!result.data.adminProtected || loadAdminToken()) {
+          const seed = loadEntries();
+          if (seed.length > 0) {
+            const seeded = await replaceRemoteEntries(seed);
+            if (!cancelled && seeded.status !== 'ok') {
+              handleApiWriteResult(seeded, 'initialize archive');
+            }
+          }
+        }
+      } else if (result.status === 'unavailable') {
+        setSyncStatus('local');
+      } else if (result.status === 'error') {
+        setSyncStatus('error');
+        showToast(`Could not reach MongoDB: ${result.message}`);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // Complete Spotify OAuth PKCE redirect callback if present in URL
   useEffect(() => {
@@ -306,6 +373,9 @@ export default function App() {
       isNew ? [entry, ...prev] : prev.map((item) => (item.id === entry.id ? entry : item)),
     );
     showToast(isNew ? `Added "${entry.title}" (${entry.catalogNumber})` : `Updated "${entry.title}"`);
+    if (syncStatusRef.current === 'cloud') {
+      void saveRemoteEntry(entry).then((res) => handleApiWriteResult(res, 'save exhibit'));
+    }
   };
 
   const handleDeleteEntry = (id: string) => {
@@ -314,6 +384,9 @@ export default function App() {
     const target = entries[idx];
     setEntries((prev) => prev.filter((item) => item.id !== id));
     if (selectedEntryId === id) setSelectedEntryId(null);
+    if (syncStatusRef.current === 'cloud') {
+      void deleteRemoteEntry(id).then((res) => handleApiWriteResult(res, 'delete exhibit'));
+    }
     showToast(`Removed "${target.title}" from archive`, () => {
       setEntries((prev) => {
         if (prev.some((e) => e.id === target.id)) return prev;
@@ -321,24 +394,41 @@ export default function App() {
         next.splice(Math.min(idx, next.length), 0, target);
         return next;
       });
+      if (syncStatusRef.current === 'cloud') {
+        void saveRemoteEntry(target).then((res) => handleApiWriteResult(res, 'restore exhibit'));
+      }
     });
   };
 
   const handleToggleFavorite = (id: string) => {
-    setEntries((prev) =>
-      prev.map((item) => (item.id === id ? { ...item, favorite: !item.favorite } : item)),
-    );
+    const existing = entries.find((item) => item.id === id);
+    if (!existing) return;
+    const updated: OstEntry = {
+      ...existing,
+      favorite: !existing.favorite,
+      updatedAt: new Date().toISOString(),
+    };
+    setEntries((prev) => prev.map((item) => (item.id === id ? updated : item)));
+    if (syncStatusRef.current === 'cloud') {
+      void saveRemoteEntry(updated).then((res) => handleApiWriteResult(res, 'update favorite'));
+    }
   };
 
   const handleImportEntries = (newItems: OstEntry[], sourceLabel: string) => {
     setEntries((prev) => [...newItems, ...prev]);
     setActiveTab('unannotated');
     showToast(`Imported ${newItems.length} track${newItems.length === 1 ? '' : 's'} from ${sourceLabel}`);
+    if (syncStatusRef.current === 'cloud') {
+      void upsertRemoteEntries(newItems).then((res) => handleApiWriteResult(res, 'import tracks'));
+    }
   };
 
   const handleReplaceAllEntries = (next: OstEntry[]) => {
     setEntries(next);
     showToast(`Loaded ${next.length} exhibits from backup`);
+    if (syncStatusRef.current === 'cloud') {
+      void replaceRemoteEntries(next).then((res) => handleApiWriteResult(res, 'restore backup'));
+    }
   };
 
   const toggleFacet = (key: 'moods' | 'genres' | 'instruments', value: string) => {
@@ -385,20 +475,53 @@ export default function App() {
         'Restore the 8 starter Museum of OST exhibits? Existing entries with the same IDs will be replaced.',
       )
     ) {
-      setEntries((prev) => {
-        const seedIds = new Set(SEED_ENTRIES.map((s) => s.id));
-        const custom = prev.filter((e) => !seedIds.has(e.id));
-        return [...custom, ...SEED_ENTRIES];
-      });
+      const seedIds = new Set(SEED_ENTRIES.map((s) => s.id));
+      const custom = entries.filter((e) => !seedIds.has(e.id));
+      const next = [...custom, ...SEED_ENTRIES];
+      setEntries(next);
       showToast('Starter museum exhibits restored');
+      if (syncStatusRef.current === 'cloud') {
+        void replaceRemoteEntries(next).then((res) =>
+          handleApiWriteResult(res, 'restore starter exhibits'),
+        );
+      }
     }
   };
 
   const handleClearAll = () => {
     setMenuOpen(false);
-    if (window.confirm('Clear every exhibit from your local Museum of OST? Consider exporting JSON first.')) {
+    if (window.confirm('Clear every exhibit from your Museum of OST? Consider exporting JSON first.')) {
       setEntries([]);
       showToast('Museum cleared');
+      if (syncStatusRef.current === 'cloud') {
+        void replaceRemoteEntries([]).then((res) => handleApiWriteResult(res, 'clear archive'));
+      }
+    }
+  };
+
+  const handleConfigureAdminToken = () => {
+    setMenuOpen(false);
+    const current = loadAdminToken();
+    const input = window.prompt(
+      'Enter your ADMIN_TOKEN passphrase to allow saving changes to MongoDB (leave blank to clear):',
+      current,
+    );
+    if (input === null) return;
+    saveAdminToken(input);
+    showToast(input.trim() ? 'Admin key saved in this browser.' : 'Admin key cleared.');
+  };
+
+  const handlePushLocalToCloud = async () => {
+    setMenuOpen(false);
+    if (!window.confirm(`Upload all ${entries.length} local exhibits to MongoDB? This replaces the remote archive.`)) {
+      return;
+    }
+    const res = await replaceRemoteEntries(entries);
+    if (res.status === 'ok') {
+      setSyncStatus('cloud');
+      showToast(`Synced ${entries.length} exhibits to MongoDB.`);
+    } else {
+      handleApiWriteResult(res, 'sync archive');
     }
   };
 
@@ -480,6 +603,49 @@ export default function App() {
 
               {menuOpen && (
                 <div className="menu-popover">
+                  <div
+                    className="menu-item"
+                    style={{ cursor: 'default', opacity: 0.85, fontSize: '0.78rem' }}
+                  >
+                    {syncStatus === 'cloud' ? (
+                      <>
+                        <Cloud size={14} style={{ color: 'var(--spotify)' }} /> MongoDB Sync Active
+                      </>
+                    ) : syncStatus === 'connecting' ? (
+                      <>
+                        <Cloud size={14} /> Connecting to MongoDB…
+                      </>
+                    ) : syncStatus === 'error' ? (
+                      <>
+                        <CloudOff size={14} style={{ color: 'var(--danger)' }} /> MongoDB Sync Error
+                      </>
+                    ) : (
+                      <>
+                        <CloudOff size={14} /> Local Storage Mode
+                      </>
+                    )}
+                  </div>
+                  {(syncStatus === 'cloud' || syncStatus === 'error') && (
+                    <>
+                      <button
+                        type="button"
+                        className="menu-item"
+                        onClick={() => void handlePushLocalToCloud()}
+                      >
+                        <Cloud size={15} /> Push Local to MongoDB
+                      </button>
+                      {(adminProtected || loadAdminToken()) && (
+                        <button
+                          type="button"
+                          className="menu-item"
+                          onClick={handleConfigureAdminToken}
+                        >
+                          <KeyRound size={15} /> Set Admin Key
+                        </button>
+                      )}
+                    </>
+                  )}
+                  <div className="menu-divider" />
                   <button
                     type="button"
                     className="menu-item"
