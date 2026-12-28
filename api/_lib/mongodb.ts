@@ -132,7 +132,6 @@ export function sanitizeEntry(input: unknown): OstEntry | null {
     instruments: asStringArray(raw.instruments),
     keySignature: asString(raw.keySignature),
     mediaType,
-    favorite: Boolean(raw.favorite),
     playlistSource: asString(raw.playlistSource),
     createdAt: asString(raw.createdAt) || now,
     updatedAt: asString(raw.updatedAt) || now,

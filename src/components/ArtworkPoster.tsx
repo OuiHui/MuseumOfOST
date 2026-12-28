@@ -23,7 +23,7 @@ export const ArtworkPoster: React.FC<ArtworkPosterProps> = ({
     return (
       <img
         src={artworkUrl}
-        alt={`${title} — ${sourceTitle}`}
+        alt={sourceTitle ? `${title} (${sourceTitle})` : title}
         className={`exhibit-artwork-img ${className}`}
         loading="lazy"
         onError={() => setImgFailed(true)}

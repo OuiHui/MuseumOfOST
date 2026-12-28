@@ -176,7 +176,6 @@ export function draftsToEntries(
       instruments: [...options.defaultInstruments],
       keySignature: '',
       mediaType: options.defaultMediaType,
-      favorite: false,
       playlistSource: d.playlistSource.trim(),
       createdAt: now,
       updatedAt: now,

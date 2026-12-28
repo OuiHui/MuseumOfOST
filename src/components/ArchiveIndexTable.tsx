@@ -1,5 +1,5 @@
 import React from 'react';
-import { ArrowDown, ArrowUp, Disc3, Heart, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, Disc3, Trash2 } from 'lucide-react';
 import type { OstEntry, SortDirection, SortField } from '../types/ost';
 import { completenessScore, formatDuration } from '../utils/spotify';
 
@@ -10,7 +10,6 @@ interface ArchiveIndexTableProps {
   onSort: (field: SortField) => void;
   onOpen: (entry: OstEntry) => void;
   onDelete: (id: string) => void;
-  onToggleFavorite: (id: string) => void;
 }
 
 export const ArchiveIndexTable: React.FC<ArchiveIndexTableProps> = ({
@@ -20,7 +19,6 @@ export const ArchiveIndexTable: React.FC<ArchiveIndexTableProps> = ({
   onSort,
   onOpen,
   onDelete,
-  onToggleFavorite,
 }) => {
   const renderSortIcon = (field: SortField) => {
     if (sortBy !== field) return null;
@@ -40,7 +38,7 @@ export const ArchiveIndexTable: React.FC<ArchiveIndexTableProps> = ({
               Cat #{renderSortIcon('catalogNumber')}
             </th>
             <th className="sortable" onClick={() => onSort('title')}>
-              Piece / Film{renderSortIcon('title')}
+              Track / Film{renderSortIcon('title')}
             </th>
             <th className="sortable" onClick={() => onSort('composer')}>
               Composer{renderSortIcon('composer')}
@@ -49,7 +47,7 @@ export const ArchiveIndexTable: React.FC<ArchiveIndexTableProps> = ({
               Year{renderSortIcon('year')}
             </th>
             <th>Mood &amp; Genre</th>
-            <th>Instrumentals</th>
+            <th>Instruments</th>
             <th className="sortable" onClick={() => onSort('durationMs')}>
               Len{renderSortIcon('durationMs')}
             </th>
@@ -128,36 +126,18 @@ export const ArchiveIndexTable: React.FC<ArchiveIndexTableProps> = ({
                   </span>
                 </td>
                 <td>
-                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: '0.15rem' }}>
-                    <button
-                      type="button"
-                      className="btn-ghost btn-icon"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onToggleFavorite(entry.id);
-                      }}
-                      title="Toggle favorite"
-                      style={{
-                        background: 'none',
-                        border: 'none',
-                        color: entry.favorite ? 'var(--gold)' : 'var(--muted)',
-                      }}
-                    >
-                      <Heart size={14} fill={entry.favorite ? 'currentColor' : 'none'} />
-                    </button>
-                    <button
-                      type="button"
-                      className="row-delete-btn"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onDelete(entry.id);
-                      }}
-                      title="Remove from museum"
-                      aria-label={`Remove ${entry.title} from museum`}
-                    >
-                      <Trash2 size={14} />
-                    </button>
-                  </div>
+                  <button
+                    type="button"
+                    className="row-delete-btn"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onDelete(entry.id);
+                    }}
+                    title="Remove from museum"
+                    aria-label={`Remove ${entry.title} from museum`}
+                  >
+                    <Trash2 size={14} />
+                  </button>
                 </td>
               </tr>
             );

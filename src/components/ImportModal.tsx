@@ -239,8 +239,8 @@ export const ImportModal: React.FC<ImportModalProps> = ({
     setDrafts(resolved);
     setInfo(
       oEmbedMisses > 0
-        ? `Prepared ${resolved.length} tracks (${oEmbedMisses} could not fetch metadata automatically — you can edit titles after importing).`
-        : `Resolved ${resolved.length} tracks from Spotify with embedded players & artwork!`,
+        ? `Prepared ${resolved.length} tracks (${oEmbedMisses} missing metadata; edit titles after importing).`
+        : `Resolved ${resolved.length} tracks from Spotify.`,
     );
     setLoading(false);
   };
@@ -339,7 +339,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({
           <div>
             <h2 className="modal-title">Import from Spotify &amp; Backups</h2>
             <div className="modal-subtitle">
-              Bring playlists into the museum, then annotate scenes &amp; instrumentation
+              Import playlists from Spotify and add notes later
             </div>
           </div>
           <button type="button" className="btn btn-ghost btn-icon" onClick={onClose} title="Close">
@@ -555,9 +555,9 @@ export const ImportModal: React.FC<ImportModalProps> = ({
           {tab === 'links' && (
             <div>
               <p style={{ margin: '0 0 0.8rem', fontSize: '0.84rem', color: 'var(--stone)' }}>
-                No Spotify Developer key needed! Select tracks in any Spotify playlist, copy links
-                (one per line or separated by spaces/commas), and paste them below to import with
-                live embedded players &amp; cover artwork via Spotify oEmbed.
+                No Spotify Developer key required. Select tracks in Spotify, copy links (one per
+                line or separated by spaces/commas), and paste them below to import with embeds and
+                artwork via Spotify oEmbed.
               </p>
               <div className="form-field" style={{ marginBottom: '0.75rem' }}>
                 <label className="form-label" htmlFor="links-label">
@@ -596,11 +596,11 @@ export const ImportModal: React.FC<ImportModalProps> = ({
           {tab === 'csv-json' && (
             <div>
               <p style={{ margin: '0 0 0.8rem', fontSize: '0.84rem', color: 'var(--stone)' }}>
-                Export any Spotify playlist in one click using{' '}
+                Export a Spotify playlist with{' '}
                 <a href="https://exportify.net" target="_blank" rel="noreferrer">
                   Exportify
                 </a>
-                , then drop the CSV here — or restore a previously exported{' '}
+                , then drop the CSV here, or restore a{' '}
                 <span style={{ color: 'var(--gold-bright)' }}>Museum of OST JSON backup</span>.
               </p>
 
@@ -701,7 +701,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({
                       color: 'var(--ivory)',
                     }}
                   >
-                    Preview Tracks — {activePlaylistName}
+                    Preview Tracks: {activePlaylistName}
                   </div>
                   <div style={{ fontSize: '0.76rem', color: 'var(--muted)' }}>
                     {selectedCount} of {drafts.length} selected for import
@@ -773,7 +773,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({
                 }}
               >
                 <div className="form-label" style={{ marginBottom: '0.65rem' }}>
-                  Optional Batch Tags Applied to Imported Tracks
+                  Optional Batch Tags
                 </div>
                 <div className="form-grid">
                   <div className="form-field">
@@ -811,7 +811,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({
                     />
                   </div>
                   <div className="form-field">
-                    <label className="form-label">Instrumentals</label>
+                    <label className="form-label">Instruments</label>
                     <TagInput
                       values={defaultInstruments}
                       onChange={setDefaultInstruments}

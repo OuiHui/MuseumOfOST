@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Loader2, Sparkles, Trash2, X } from 'lucide-react';
+import { Loader2, RefreshCw, Trash2, X } from 'lucide-react';
 import {
   GENRE_SUGGESTIONS,
   INSTRUMENT_SUGGESTIONS,
@@ -57,7 +57,6 @@ export const ExhibitEditorModal: React.FC<ExhibitEditorModalProps> = ({
   const [moods, setMoods] = useState<string[]>(existingEntry?.moods ?? []);
   const [genres, setGenres] = useState<string[]>(existingEntry?.genres ?? []);
   const [instruments, setInstruments] = useState<string[]>(existingEntry?.instruments ?? []);
-  const [favorite, setFavorite] = useState(existingEntry?.favorite ?? false);
 
   const [fetchingOEmbed, setFetchingOEmbed] = useState(false);
   const [lookupMessage, setLookupMessage] = useState('');
@@ -99,7 +98,7 @@ export const ExhibitEditorModal: React.FC<ExhibitEditorModalProps> = ({
       if (!composer.trim() && data.authorName) setComposer(data.authorName);
       setLookupMessage(`Pulled metadata for "${data.title}" from Spotify.`);
     } catch {
-      setLookupMessage('Spotify lookup failed (network or CORS blocked). Track ID is still saved!');
+      setLookupMessage('Spotify lookup failed (network or CORS blocked). Track ID is still saved.');
     } finally {
       setFetchingOEmbed(false);
     }
@@ -152,7 +151,6 @@ export const ExhibitEditorModal: React.FC<ExhibitEditorModalProps> = ({
       instruments,
       keySignature: keySignature.trim(),
       mediaType,
-      favorite,
       playlistSource: playlistSource.trim(),
       createdAt: existingEntry?.createdAt ?? now,
       updatedAt: now,
@@ -171,9 +169,9 @@ export const ExhibitEditorModal: React.FC<ExhibitEditorModalProps> = ({
       >
         <div className="modal-header">
           <div>
-            <h2 className="modal-title">{isNew ? 'Add New Exhibit' : `Edit ${existingEntry.catalogNumber}`}</h2>
+            <h2 className="modal-title">{isNew ? 'Add New Track' : `Edit ${existingEntry.catalogNumber}`}</h2>
             <div className="modal-subtitle">
-              {isNew ? 'Curate an original soundtrack into the archive' : existingEntry.title}
+              {isNew ? 'Add a soundtrack to the archive' : existingEntry.title}
             </div>
           </div>
           <button type="button" className="btn btn-ghost btn-icon" onClick={onClose} title="Close">
@@ -209,7 +207,7 @@ export const ExhibitEditorModal: React.FC<ExhibitEditorModalProps> = ({
                   {fetchingOEmbed ? (
                     <Loader2 size={13} className="spin" />
                   ) : (
-                    <Sparkles size={13} />
+                    <RefreshCw size={13} />
                   )}
                   Fetch Metadata
                 </button>
@@ -231,7 +229,7 @@ export const ExhibitEditorModal: React.FC<ExhibitEditorModalProps> = ({
               )}
             </div>
 
-            <div className="form-section-title">Piece &amp; Motion Picture</div>
+            <div className="form-section-title">Track &amp; Film</div>
 
             <div className="form-field">
               <label className="form-label" htmlFor="ost-title">
@@ -372,29 +370,7 @@ export const ExhibitEditorModal: React.FC<ExhibitEditorModalProps> = ({
               />
             </div>
 
-            <div className="form-field full">
-              <label
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: '0.5rem',
-                  cursor: 'pointer',
-                  fontSize: '0.84rem',
-                  color: 'var(--ivory)',
-                  marginTop: '0.35rem',
-                }}
-              >
-                <input
-                  type="checkbox"
-                  checked={favorite}
-                  onChange={(e) => setFavorite(e.target.checked)}
-                  style={{ accentColor: 'var(--gold)' }}
-                />
-                Feature in Favorites
-              </label>
-            </div>
-
-            <div className="form-section-title">Curatorial Context</div>
+            <div className="form-section-title">Context &amp; Notes</div>
 
             <div className="form-field">
               <label className="form-label" htmlFor="ost-timestamp">
@@ -411,12 +387,12 @@ export const ExhibitEditorModal: React.FC<ExhibitEditorModalProps> = ({
 
             <div className="form-field full">
               <label className="form-label" htmlFor="ost-scene">
-                In the Frame — Scene Context
+                Scene Context
               </label>
               <textarea
                 id="ost-scene"
                 className="form-textarea"
-                placeholder="What happens in the movie when this music plays? Why does the pairing hit so hard?"
+                placeholder="What happens in the scene when this track plays?"
                 value={sceneContext}
                 onChange={(e) => setSceneContext(e.target.value)}
               />
@@ -424,18 +400,18 @@ export const ExhibitEditorModal: React.FC<ExhibitEditorModalProps> = ({
 
             <div className="form-field full">
               <label className="form-label" htmlFor="ost-making">
-                Behind the Score — How It Was Made
+                How It Was Made
               </label>
               <textarea
                 id="ost-making"
                 className="form-textarea"
-                placeholder="Composer notes, recording venue, unusual instruments, leitmotif origins, or stories from production…"
+                placeholder="Recording notes, instrumentation choices, or production background."
                 value={makingOfContext}
                 onChange={(e) => setMakingOfContext(e.target.value)}
               />
             </div>
 
-            <div className="form-section-title">Sonic Palette</div>
+            <div className="form-section-title">Tags</div>
 
             <div className="form-field full">
               <label className="form-label">Moods</label>
@@ -449,7 +425,7 @@ export const ExhibitEditorModal: React.FC<ExhibitEditorModalProps> = ({
             </div>
 
             <div className="form-field full">
-              <label className="form-label">Genres / Style</label>
+              <label className="form-label">Genres</label>
               <TagInput
                 values={genres}
                 onChange={setGenres}
@@ -460,7 +436,7 @@ export const ExhibitEditorModal: React.FC<ExhibitEditorModalProps> = ({
             </div>
 
             <div className="form-field full">
-              <label className="form-label">Instrumentals</label>
+              <label className="form-label">Instruments</label>
               <TagInput
                 values={instruments}
                 onChange={setInstruments}

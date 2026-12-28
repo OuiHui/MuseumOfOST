@@ -3,13 +3,14 @@ import {
   ArrowDownWideNarrow,
   ArrowUpNarrowWide,
   BookOpen,
+  Check,
   Cloud,
   CloudOff,
   Disc3,
   Download,
   FileJson,
   FileSpreadsheet,
-  Heart,
+  Inbox,
   KeyRound,
   LayoutGrid,
   List,
@@ -20,7 +21,6 @@ import {
   Search,
   Shuffle,
   SlidersHorizontal,
-  Sparkles,
   Trash2,
   UserRound,
   X,
@@ -63,8 +63,10 @@ import {
   exportEntriesToJson,
   loadEntries,
   loadSpotifyAuth,
+  loadSpotlightId,
   saveEntries,
   saveSpotifyAuth,
+  saveSpotlightId,
 } from './utils/storage';
 
 const DEFAULT_FILTERS: FilterState = {
@@ -74,7 +76,6 @@ const DEFAULT_FILTERS: FilterState = {
   instruments: [],
   composer: '',
   mediaType: '',
-  favoritesOnly: false,
   needsContextOnly: false,
   sortBy: 'createdAt',
   sortDir: 'desc',
@@ -99,7 +100,7 @@ export default function App() {
   const [filters, setFilters] = useState<FilterState>(DEFAULT_FILTERS);
   const [filtersOpen, setFiltersOpen] = useState(false);
 
-  const [spotlightIndex, setSpotlightIndex] = useState(0);
+  const [spotlightId, setSpotlightId] = useState<string>(() => loadSpotlightId());
   const [selectedEntryId, setSelectedEntryId] = useState<string | null>(null);
   const [editingEntry, setEditingEntry] = useState<OstEntry | null | 'new'>(null);
   const [importOpen, setImportOpen] = useState(false);
@@ -149,6 +150,10 @@ export default function App() {
     saveSpotifyAuth(spotifyAuth);
   }, [spotifyAuth]);
 
+  useEffect(() => {
+    saveSpotlightId(spotlightId);
+  }, [spotlightId]);
+
   // Hydrate from MongoDB API when deployed on Vercel (falls back to localStorage on static hosts)
   useEffect(() => {
     let cancelled = false;
@@ -192,7 +197,7 @@ export default function App() {
           showToast(
             auth.userDisplayName
               ? `Connected to Spotify as ${auth.userDisplayName}`
-              : 'Connected to Spotify!',
+              : 'Connected to Spotify',
           );
         }
       })
@@ -260,13 +265,25 @@ export default function App() {
   );
 
   // Spotlight hero selection
-  const spotlightPool = useMemo(() => {
-    const favs = entries.filter((e) => e.favorite);
-    return favs.length > 0 ? favs : entries;
-  }, [entries]);
+  const spotlightEntry = useMemo(() => {
+    if (entries.length === 0) return null;
+    return entries.find((e) => e.id === spotlightId) ?? entries[0];
+  }, [entries, spotlightId]);
 
-  const spotlightEntry =
-    spotlightPool.length > 0 ? spotlightPool[spotlightIndex % spotlightPool.length] : null;
+  const handleSetSpotlight = (id: string) => {
+    setSpotlightId(id);
+    const target = entries.find((e) => e.id === id);
+    if (target) {
+      showToast(`Spotlight set to "${target.title}"`);
+    }
+  };
+
+  const handleNextSpotlight = () => {
+    if (!spotlightEntry || entries.length <= 1) return;
+    const currentIndex = entries.findIndex((e) => e.id === spotlightEntry.id);
+    const nextEntry = entries[(currentIndex + 1) % entries.length];
+    setSpotlightId(nextEntry.id);
+  };
 
   // Filtered + sorted collection
   const filteredEntries = useMemo(() => {
@@ -274,7 +291,6 @@ export default function App() {
 
     const base = entries.filter((e) => {
       if (activeTab === 'unannotated' && !isNeedsContext(e)) return false;
-      if (filters.favoritesOnly && !e.favorite) return false;
       if (filters.needsContextOnly && !isNeedsContext(e)) return false;
       if (filters.mediaType && e.mediaType !== filters.mediaType) return false;
       if (filters.composer && e.composer.toLowerCase() !== filters.composer.toLowerCase()) {
@@ -364,7 +380,6 @@ export default function App() {
     filters.instruments.length +
     (filters.composer ? 1 : 0) +
     (filters.mediaType ? 1 : 0) +
-    (filters.favoritesOnly ? 1 : 0) +
     (filters.needsContextOnly ? 1 : 0);
 
   // Mutations
@@ -398,20 +413,6 @@ export default function App() {
         void saveRemoteEntry(target).then((res) => handleApiWriteResult(res, 'restore exhibit'));
       }
     });
-  };
-
-  const handleToggleFavorite = (id: string) => {
-    const existing = entries.find((item) => item.id === id);
-    if (!existing) return;
-    const updated: OstEntry = {
-      ...existing,
-      favorite: !existing.favorite,
-      updatedAt: new Date().toISOString(),
-    };
-    setEntries((prev) => prev.map((item) => (item.id === id ? updated : item)));
-    if (syncStatusRef.current === 'cloud') {
-      void saveRemoteEntry(updated).then((res) => handleApiWriteResult(res, 'update favorite'));
-    }
   };
 
   const handleImportEntries = (newItems: OstEntry[], sourceLabel: string) => {
@@ -567,7 +568,7 @@ export default function App() {
               className={`nav-tab ${activeTab === 'unannotated' ? 'active' : ''}`}
               onClick={() => setActiveTab('unannotated')}
             >
-              <Sparkles size={14} /> Queue
+              <Inbox size={14} /> Queue
               {unannotatedEntries.length > 0 && (
                 <span className="nav-badge">{unannotatedEntries.length}</span>
               )}
@@ -710,7 +711,7 @@ export default function App() {
               <div>
                 <div className="hero-eyebrow">
                   <span className="hero-dot" />
-                  Curator&apos;s Spotlight · {spotlightEntry.catalogNumber}
+                  Spotlight · {spotlightEntry.catalogNumber}
                 </div>
                 <h1 className="hero-title">{spotlightEntry.title}</h1>
                 <p className="hero-film">
@@ -720,7 +721,7 @@ export default function App() {
                 <p className="hero-excerpt">
                   {spotlightEntry.sceneContext ||
                     spotlightEntry.makingOfContext ||
-                    'Open this exhibit to listen on Spotify and read its full curatorial notes.'}
+                    'Open this track to listen on Spotify and read its notes.'}
                 </p>
                 <div className="hero-meta-row">
                   <span style={{ color: 'var(--ivory)' }}>{spotlightEntry.composer}</span>
@@ -746,16 +747,33 @@ export default function App() {
                   className="btn btn-primary"
                   onClick={() => setSelectedEntryId(spotlightEntry.id)}
                 >
-                  Inspect Exhibit &amp; Listen
+                  Open &amp; Listen
                 </button>
-                <button
-                  type="button"
-                  className="btn"
-                  onClick={() => setSpotlightIndex((i) => i + 1)}
-                  title="Show another featured piece"
+                <select
+                  className="select-control hero-spotlight-select"
+                  value={spotlightEntry.id}
+                  onChange={(e) => setSpotlightId(e.target.value)}
+                  aria-label="Choose spotlight track"
+                  title="Choose which OST is in Spotlight"
                 >
-                  <Shuffle size={14} /> Next Spotlight
-                </button>
+                  {entries.map((entry) => (
+                    <option key={entry.id} value={entry.id}>
+                      {entry.sourceTitle
+                        ? `${entry.title} (${entry.sourceTitle})`
+                        : entry.title}
+                    </option>
+                  ))}
+                </select>
+                {entries.length > 1 && (
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={handleNextSpotlight}
+                    title="Show next track in Spotlight"
+                  >
+                    <Shuffle size={14} /> Next
+                  </button>
+                )}
               </div>
             </div>
 
@@ -776,58 +794,14 @@ export default function App() {
           </section>
         )}
 
-        {/* Stats Strip */}
-        <section className="stats-strip" aria-label="Archive summary">
-          <div className="stat-card">
-            <div>
-              <div className="stat-label">Exhibits Archived</div>
-              <div className="stat-value">{entries.length}</div>
-            </div>
-            <div className="stat-icon">
-              <BookOpen size={16} />
-            </div>
-          </div>
-          <div className="stat-card">
-            <div>
-              <div className="stat-label">Composers</div>
-              <div className="stat-value">{facets.composers.length}</div>
-            </div>
-            <div className="stat-icon">
-              <UserRound size={16} />
-            </div>
-          </div>
-          <div className="stat-card">
-            <div>
-              <div className="stat-label">Instruments Tagged</div>
-              <div className="stat-value">{facets.instruments.length}</div>
-            </div>
-            <div className="stat-icon">
-              <Music size={16} />
-            </div>
-          </div>
-          <div className="stat-card">
-            <div>
-              <div className="stat-label">Runtime Cataloged</div>
-              <div className="stat-value">
-                {facets.totalDurationMs > 0
-                  ? `${Math.round(facets.totalDurationMs / 60000)}m`
-                  : '0m'}
-              </div>
-            </div>
-            <div className="stat-icon">
-              <Disc3 size={16} />
-            </div>
-          </div>
-        </section>
-
         {/* Unannotated Queue Banner */}
         {activeTab === 'unannotated' && (
           <div className="curator-banner">
             <div>
-              <h2>Curator&apos;s Annotation Queue</h2>
+              <h2>Annotation Queue</h2>
               <p>
-                Freshly imported Spotify tracks missing scene context, making-of notes, moods, or
-                instrumentals appear here so you can flesh them out one by one.
+                Imported Spotify tracks missing scene context, making-of notes, moods, or
+                instruments.
               </p>
             </div>
             <button type="button" className="btn btn-spotify btn-sm" onClick={() => setImportOpen(true)}>
@@ -907,19 +881,7 @@ export default function App() {
 
                 <button
                   type="button"
-                  className={`btn btn-sm ${filters.favoritesOnly ? 'btn-primary' : ''}`}
-                  onClick={() =>
-                    setFilters((prev) => ({ ...prev, favoritesOnly: !prev.favoritesOnly }))
-                  }
-                  title="Show favorites only"
-                >
-                  <Heart size={13} fill={filters.favoritesOnly ? 'currentColor' : 'none'} />
-                  Favorites
-                </button>
-
-                <button
-                  type="button"
-                  className={`btn btn-sm ${filtersOpen || activeFilterCount > 0 ? '' : ''}`}
+                  className="btn btn-sm"
                   style={
                     filtersOpen || activeFilterCount > 0
                       ? { borderColor: 'var(--gold)', color: 'var(--gold-bright)' }
@@ -1009,7 +971,7 @@ export default function App() {
 
                   <div>
                     <div className="filter-group-title">
-                      <span>Instrumentals</span>
+                      <span>Instruments</span>
                       {filters.instruments.length > 0 && (
                         <button
                           type="button"
@@ -1136,17 +1098,6 @@ export default function App() {
                       </button>
                     </span>
                   ))}
-                  {filters.favoritesOnly && (
-                    <span className="active-pill">
-                      Favorites
-                      <button
-                        type="button"
-                        onClick={() => setFilters((p) => ({ ...p, favoritesOnly: false }))}
-                      >
-                        <X size={11} />
-                      </button>
-                    </span>
-                  )}
                   {filters.needsContextOnly && (
                     <span className="active-pill">
                       Needs Context
@@ -1181,6 +1132,15 @@ export default function App() {
                 Showing <strong>{filteredEntries.length}</strong> of{' '}
                 <strong>{activeTab === 'unannotated' ? unannotatedEntries.length : entries.length}</strong>{' '}
                 {filteredEntries.length === 1 ? 'exhibit' : 'exhibits'}
+                {activeTab === 'exhibition' && entries.length > 0 && (
+                  <>
+                    {' · '}
+                    {facets.composers.length}{' '}
+                    {facets.composers.length === 1 ? 'composer' : 'composers'}
+                    {facets.totalDurationMs > 0 &&
+                      ` · ${Math.round(facets.totalDurationMs / 60000)} min`}
+                  </>
+                )}
               </div>
               <div style={{ fontFamily: 'var(--font-mono)', fontSize: '0.68rem' }}>
                 SORTED BY {SORT_LABELS[filters.sortBy].toUpperCase()} ({filters.sortDir.toUpperCase()})
@@ -1192,12 +1152,12 @@ export default function App() {
                 <Music size={34} style={{ color: 'var(--gold)', opacity: 0.75 }} />
                 <h3>
                   {activeTab === 'unannotated' && unannotatedEntries.length === 0
-                    ? 'Every exhibit is fully curated'
+                    ? 'No tracks need notes'
                     : 'No soundtracks match this view'}
                 </h3>
                 <p>
                   {activeTab === 'unannotated' && unannotatedEntries.length === 0
-                    ? 'All archived pieces include scene context, making-of notes, moods, and instrumentals. Import a Spotify playlist to queue more!'
+                    ? 'All archived tracks have scene context, making-of notes, moods, and instruments.'
                     : 'Try clearing a filter, broadening your search, or importing a new track from Spotify.'}
                 </p>
                 <div style={{ display: 'flex', justifyContent: 'center', gap: '0.65rem', flexWrap: 'wrap' }}>
@@ -1223,7 +1183,6 @@ export default function App() {
                     onOpen={(e) => setSelectedEntryId(e.id)}
                     onEdit={(e) => setEditingEntry(e)}
                     onDelete={handleDeleteEntry}
-                    onToggleFavorite={handleToggleFavorite}
                     onFilterTag={handleFilterTagFromCard}
                   />
                 ))}
@@ -1236,7 +1195,6 @@ export default function App() {
                 onSort={handleTableSort}
                 onOpen={(e) => setSelectedEntryId(e.id)}
                 onDelete={handleDeleteEntry}
-                onToggleFavorite={handleToggleFavorite}
               />
             )}
           </>
@@ -1244,20 +1202,23 @@ export default function App() {
       </main>
 
       <footer className="site-footer">
-        MUSEUM OF OST · STORED LOCALLY IN YOUR BROWSER · EXPORT JSON ANYTIME FOR PERMANENT ARCHIVING
+        {syncStatus === 'cloud'
+          ? 'Museum of OST · Synced with MongoDB'
+          : 'Museum of OST · Stored locally in this browser'}
       </footer>
 
       {/* Detail Modal */}
       {selectedEntry && (
         <ExhibitDetailModal
           entry={selectedEntry}
+          isSpotlight={spotlightEntry?.id === selectedEntry.id}
+          onSetSpotlight={handleSetSpotlight}
           onClose={() => setSelectedEntryId(null)}
           onEdit={(e) => {
             setSelectedEntryId(null);
             setEditingEntry(e);
           }}
           onDelete={handleDeleteEntry}
-          onToggleFavorite={handleToggleFavorite}
           onFilterTag={handleFilterTagFromCard}
           onNavigatePrev={
             selectedIndexInFiltered > 0
@@ -1297,7 +1258,7 @@ export default function App() {
 
       {toast && (
         <div className="toast" role="status" aria-live="polite">
-          <Sparkles size={14} />
+          <Check size={14} />
           <span>{toast.message}</span>
           {toast.undo && (
             <button

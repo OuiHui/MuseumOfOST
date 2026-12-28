@@ -40,7 +40,7 @@ export const ComposersView: React.FC<ComposersViewProps> = ({
     return (
       <div className="empty-state">
         <h3>No composers archived yet</h3>
-        <p>Add an original soundtrack or import a Spotify playlist to build the Composer Wing.</p>
+        <p>Add a soundtrack or import a Spotify playlist to group tracks by composer.</p>
       </div>
     );
   }
@@ -62,7 +62,7 @@ export const ComposersView: React.FC<ComposersViewProps> = ({
               className="btn btn-sm"
               onClick={() => onFilterComposer(composer)}
             >
-              View Wing
+              View Tracks
             </button>
           </div>
 

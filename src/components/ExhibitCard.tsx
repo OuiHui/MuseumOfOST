@@ -1,5 +1,5 @@
 import React from 'react';
-import { Disc3, Edit3, Heart, Sparkles, Trash2 } from 'lucide-react';
+import { Disc3, Edit3, PenLine, Trash2 } from 'lucide-react';
 import type { OstEntry } from '../types/ost';
 import { completenessScore, formatDuration, isNeedsContext } from '../utils/spotify';
 import { ArtworkPoster } from './ArtworkPoster';
@@ -9,7 +9,6 @@ interface ExhibitCardProps {
   onOpen: (entry: OstEntry) => void;
   onEdit: (entry: OstEntry) => void;
   onDelete: (id: string) => void;
-  onToggleFavorite: (id: string) => void;
   onFilterTag: (kind: 'mood' | 'genre' | 'instrument', value: string) => void;
 }
 
@@ -18,7 +17,6 @@ export const ExhibitCard: React.FC<ExhibitCardProps> = ({
   onOpen,
   onEdit,
   onDelete,
-  onToggleFavorite,
   onFilterTag,
 }) => {
   const needsNotes = isNeedsContext(entry);
@@ -51,7 +49,7 @@ export const ExhibitCard: React.FC<ExhibitCardProps> = ({
             <button
               type="button"
               className="plate-icon-btn"
-              title="Edit curator notes"
+              title="Edit notes"
               onClick={(e) => {
                 e.stopPropagation();
                 onEdit(entry);
@@ -71,17 +69,6 @@ export const ExhibitCard: React.FC<ExhibitCardProps> = ({
             >
               <Trash2 size={13} />
             </button>
-            <button
-              type="button"
-              className={`plate-icon-btn ${entry.favorite ? 'fav' : ''}`}
-              title={entry.favorite ? 'Remove from favorites' : 'Mark as favorite'}
-              onClick={(e) => {
-                e.stopPropagation();
-                onToggleFavorite(entry.id);
-              }}
-            >
-              <Heart size={13} fill={entry.favorite ? 'currentColor' : 'none'} />
-            </button>
           </div>
         </div>
 
@@ -92,8 +79,8 @@ export const ExhibitCard: React.FC<ExhibitCardProps> = ({
             </span>
           )}
           {needsNotes && (
-            <span className="badge-mini draft" title="Missing scene, making-of, mood, or instrument notes">
-              <Sparkles size={10} /> Needs Context
+            <span className="badge-mini draft" title="Missing scene context, notes, moods, or instruments">
+              <PenLine size={10} /> Needs Context
             </span>
           )}
         </div>
@@ -120,9 +107,7 @@ export const ExhibitCard: React.FC<ExhibitCardProps> = ({
         {entry.sceneContext ? (
           <p className="exhibit-snippet">{entry.sceneContext}</p>
         ) : (
-          <p className="exhibit-snippet empty">
-            Add context about the scene and how this cue was scored…
-          </p>
+          <p className="exhibit-snippet empty">No scene notes yet.</p>
         )}
 
         <div className="tag-row">

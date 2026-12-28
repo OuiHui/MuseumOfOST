@@ -7,8 +7,8 @@ import {
   Edit3,
   ExternalLink,
   Film,
-  Heart,
   Music2,
+  Pin,
   ScrollText,
   Trash2,
   User,
@@ -25,10 +25,11 @@ import { ArtworkPoster } from './ArtworkPoster';
 
 interface ExhibitDetailModalProps {
   entry: OstEntry;
+  isSpotlight: boolean;
+  onSetSpotlight: (id: string) => void;
   onClose: () => void;
   onEdit: (entry: OstEntry) => void;
   onDelete: (id: string) => void;
-  onToggleFavorite: (id: string) => void;
   onFilterTag: (kind: 'mood' | 'genre' | 'instrument' | 'composer', value: string) => void;
   onNavigatePrev?: () => void;
   onNavigateNext?: () => void;
@@ -36,10 +37,11 @@ interface ExhibitDetailModalProps {
 
 export const ExhibitDetailModal: React.FC<ExhibitDetailModalProps> = ({
   entry,
+  isSpotlight,
+  onSetSpotlight,
   onClose,
   onEdit,
   onDelete,
-  onToggleFavorite,
   onFilterTag,
   onNavigatePrev,
   onNavigateNext,
@@ -63,7 +65,7 @@ export const ExhibitDetailModal: React.FC<ExhibitDetailModalProps> = ({
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
             <span className="catalog-badge">{entry.catalogNumber}</span>
             <span className="modal-subtitle" style={{ marginTop: 0 }}>
-              {entry.mediaType} Archive · {pct}% Documented
+              {entry.mediaType} · {pct}% complete
             </span>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
@@ -79,12 +81,13 @@ export const ExhibitDetailModal: React.FC<ExhibitDetailModalProps> = ({
             )}
             <button
               type="button"
-              className={`btn btn-sm ${entry.favorite ? '' : 'btn-ghost'}`}
-              onClick={() => onToggleFavorite(entry.id)}
-              style={entry.favorite ? { borderColor: 'var(--gold)', color: 'var(--gold-bright)' } : undefined}
+              className="btn btn-sm"
+              onClick={() => onSetSpotlight(entry.id)}
+              disabled={isSpotlight}
+              style={isSpotlight ? { borderColor: 'var(--gold)', color: 'var(--gold-bright)', opacity: 1 } : undefined}
+              title={isSpotlight ? 'Currently shown in Spotlight' : 'Feature this track in Spotlight'}
             >
-              <Heart size={14} fill={entry.favorite ? 'currentColor' : 'none'} />
-              {entry.favorite ? 'Favorited' : 'Favorite'}
+              <Pin size={14} /> {isSpotlight ? 'In Spotlight' : 'Set Spotlight'}
             </button>
             <button type="button" className="btn btn-sm" onClick={() => onEdit(entry)}>
               <Edit3 size={14} /> Edit Notes
@@ -202,10 +205,10 @@ export const ExhibitDetailModal: React.FC<ExhibitDetailModalProps> = ({
             <div className="player-placeholder">
               <div>
                 <div style={{ fontSize: '0.86rem', color: 'var(--ivory)', fontWeight: 500 }}>
-                  No Spotify track link attached yet
+                  No Spotify link attached
                 </div>
                 <div style={{ fontSize: '0.78rem', color: 'var(--muted)', marginTop: 2 }}>
-                  Search for this piece on Spotify, copy the track link, and paste it in Edit Notes to embed the player.
+                  Find this track on Spotify and paste the link in Edit Notes to embed the player.
                 </div>
               </div>
               <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
@@ -232,7 +235,7 @@ export const ExhibitDetailModal: React.FC<ExhibitDetailModalProps> = ({
             <section className="plaque">
               <div className="plaque-header">
                 <span className="plaque-label">
-                  <Film size={13} /> In the Frame — Scene Context
+                  <Film size={13} /> Scene Context
                 </span>
                 {entry.sceneTimestamp && (
                   <span
@@ -252,24 +255,20 @@ export const ExhibitDetailModal: React.FC<ExhibitDetailModalProps> = ({
               {entry.sceneContext ? (
                 <p className="plaque-text">{entry.sceneContext}</p>
               ) : (
-                <p className="plaque-empty">
-                  Describe the moment in the film where this cue enters, how the camera moves, and what emotional weight it carries.
-                </p>
+                <p className="plaque-empty">No scene context added yet.</p>
               )}
             </section>
 
             <section className="plaque">
               <div className="plaque-header">
                 <span className="plaque-label">
-                  <ScrollText size={13} /> Behind the Score — How It Was Made
+                  <ScrollText size={13} /> How It Was Made
                 </span>
               </div>
               {entry.makingOfContext ? (
                 <p className="plaque-text">{entry.makingOfContext}</p>
               ) : (
-                <p className="plaque-empty">
-                  Document studio stories, unusual recording techniques, leitmotif evolution, or collaboration notes between director and composer.
-                </p>
+                <p className="plaque-empty">No making-of notes added yet.</p>
               )}
             </section>
           </div>
@@ -299,7 +298,7 @@ export const ExhibitDetailModal: React.FC<ExhibitDetailModalProps> = ({
             </div>
 
             <div>
-              <div className="palette-col-label">Genres / Style</div>
+              <div className="palette-col-label">Genres</div>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.36rem' }}>
                 {entry.genres.length > 0 ? (
                   entry.genres.map((g) => (
@@ -322,7 +321,7 @@ export const ExhibitDetailModal: React.FC<ExhibitDetailModalProps> = ({
             </div>
 
             <div>
-              <div className="palette-col-label">Instrumentals</div>
+              <div className="palette-col-label">Instruments</div>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.36rem' }}>
                 {entry.instruments.length > 0 ? (
                   entry.instruments.map((inst) => (
@@ -351,7 +350,7 @@ export const ExhibitDetailModal: React.FC<ExhibitDetailModalProps> = ({
             <Trash2 size={13} /> Remove Exhibit
           </button>
           <button type="button" className="btn btn-primary btn-sm" onClick={() => onEdit(entry)}>
-            <Edit3 size={13} /> Edit Curator Notes
+            <Edit3 size={13} /> Edit Notes
           </button>
         </div>
       </div>

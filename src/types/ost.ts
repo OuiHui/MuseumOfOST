@@ -22,7 +22,6 @@ export interface OstEntry {
   instruments: string[];
   keySignature: string;
   mediaType: MediaType;
-  favorite: boolean;
   playlistSource: string;
   createdAt: string;
   updatedAt: string;
@@ -50,7 +49,6 @@ export interface FilterState {
   instruments: string[];
   composer: string;
   mediaType: MediaType | '';
-  favoritesOnly: boolean;
   needsContextOnly: boolean;
   sortBy: SortField;
   sortDir: SortDirection;

@@ -3,6 +3,7 @@ import type { MuseumExportPayload, OstEntry, SpotifyAuthConfig } from '../types/
 
 const ENTRIES_STORAGE_KEY = 'museum_of_ost_entries_v1';
 const SPOTIFY_AUTH_KEY = 'museum_of_ost_spotify_auth_v1';
+const SPOTLIGHT_ID_KEY = 'museum_of_ost_spotlight_id_v1';
 const PKCE_VERIFIER_KEY = 'museum_of_ost_pkce_verifier';
 const PKCE_STATE_KEY = 'museum_of_ost_pkce_state';
 
@@ -45,6 +46,26 @@ export function saveSpotifyAuth(auth: SpotifyAuthConfig | null): void {
     }
   } catch (err) {
     console.error('Failed to persist Spotify auth:', err);
+  }
+}
+
+export function loadSpotlightId(): string {
+  try {
+    return localStorage.getItem(SPOTLIGHT_ID_KEY) ?? '';
+  } catch {
+    return '';
+  }
+}
+
+export function saveSpotlightId(id: string): void {
+  try {
+    if (!id) {
+      localStorage.removeItem(SPOTLIGHT_ID_KEY);
+    } else {
+      localStorage.setItem(SPOTLIGHT_ID_KEY, id);
+    }
+  } catch (err) {
+    console.error('Failed to persist spotlight selection:', err);
   }
 }
 
@@ -112,7 +133,6 @@ export function exportEntriesToCsv(entries: OstEntry[]): void {
     'Scene Context',
     'Making Of Context',
     'Spotify URL',
-    'Favorite',
     'Playlist Source',
   ];
 
@@ -142,7 +162,6 @@ export function exportEntriesToCsv(entries: OstEntry[]): void {
       e.sceneContext,
       e.makingOfContext,
       e.spotifyUrl,
-      e.favorite ? 'Yes' : 'No',
       e.playlistSource,
     ]
       .map(escape)
