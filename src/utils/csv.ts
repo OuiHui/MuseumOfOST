@@ -171,6 +171,7 @@ export function draftsToEntries(
       sceneContext: '',
       sceneTimestamp: '',
       makingOfContext: '',
+      soundDescription: '',
       moods: [...options.defaultMoods],
       genres: [...options.defaultGenres],
       instruments: [...options.defaultInstruments],

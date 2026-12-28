@@ -326,6 +326,7 @@ export default function App() {
           e.album,
           e.sceneContext,
           e.makingOfContext,
+          e.soundDescription ?? '',
           e.playlistSource,
           ...e.moods,
           ...e.genres,
@@ -720,6 +721,7 @@ export default function App() {
                 </p>
                 <p className="hero-excerpt">
                   {spotlightEntry.sceneContext ||
+                    spotlightEntry.soundDescription ||
                     spotlightEntry.makingOfContext ||
                     'Open this track to listen on Spotify and read its notes.'}
                 </p>

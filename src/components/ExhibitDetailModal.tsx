@@ -1,5 +1,6 @@
 import React from 'react';
 import {
+  AudioLines,
   ChevronLeft,
   ChevronRight,
   Clock,
@@ -269,6 +270,19 @@ export const ExhibitDetailModal: React.FC<ExhibitDetailModalProps> = ({
                 <p className="plaque-text">{entry.makingOfContext}</p>
               ) : (
                 <p className="plaque-empty">No making-of notes added yet.</p>
+              )}
+            </section>
+
+            <section className="plaque plaque-wide">
+              <div className="plaque-header">
+                <span className="plaque-label">
+                  <AudioLines size={13} /> What It Sounds Like
+                </span>
+              </div>
+              {entry.soundDescription ? (
+                <p className="plaque-text">{entry.soundDescription}</p>
+              ) : (
+                <p className="plaque-empty">No sound description added yet.</p>
               )}
             </section>
           </div>

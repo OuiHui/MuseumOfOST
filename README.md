@@ -4,6 +4,7 @@ A dark-themed web app for cataloging original soundtracks from Spotify with:
 
 - **Scene Context** and optional film timestamp
 - **How It Was Made** recording notes and background
+- **What It Sounds Like** description of tempo, texture, and dynamics
 - **Mood, Genre & Instrument** tagging with multi-facet filtering
 - **Composers** view grouping tracks by composer with common moods and instruments
 - **Sorting & Views**: switch between gallery cards and a sortable table (Date Added, Track Title, Film, Composer, Release Year, Duration, Catalog #, or Notes Completeness)

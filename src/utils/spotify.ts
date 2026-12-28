@@ -74,6 +74,7 @@ export function isNeedsContext(entry: {
 export function completenessScore(entry: {
   sceneContext: string;
   makingOfContext: string;
+  soundDescription?: string;
   moods: string[];
   genres: string[];
   instruments: string[];
@@ -82,13 +83,14 @@ export function completenessScore(entry: {
   spotifyTrackId: string;
 }): number {
   let score = 0;
-  if (entry.sceneContext.trim().length >= 10) score += 25;
-  if (entry.makingOfContext.trim().length >= 10) score += 25;
+  if (entry.sceneContext.trim().length >= 10) score += 20;
+  if (entry.makingOfContext.trim().length >= 10) score += 20;
+  if ((entry.soundDescription ?? '').trim().length >= 10) score += 15;
   if (entry.moods.length > 0) score += 10;
   if (entry.genres.length > 0) score += 10;
   if (entry.instruments.length > 0) score += 10;
   if (entry.composer.trim()) score += 5;
-  if (entry.sourceTitle.trim()) score += 10;
+  if (entry.sourceTitle.trim()) score += 5;
   if (entry.spotifyTrackId.trim()) score += 5;
   return score;
 }

@@ -81,6 +81,8 @@ export const SEED_ENTRIES: OstEntry[] = [
     sceneTimestamp: '02:21:00',
     makingOfContext:
       'Built on a repeating four-chord progression (Am-Em-G-D) that layers instruments over its runtime without drums or heavy percussion. Johnny Marr recorded the electric guitar lead before the orchestra builds and drops back to solo piano.',
+    soundDescription:
+      'Starts on quiet solo piano and sustained strings, then steadily adds electric guitar, low brass, and full orchestra on the same slow chord loop before stripping back to piano at the end.',
     moods: ['Transcendent', 'Awe-Inspiring', 'Bittersweet'],
     genres: ['Minimalist', 'Orchestral', 'Ambient'],
     instruments: ['Piano', 'Strings', 'Electric Guitar', 'Muted Brass'],
@@ -108,6 +110,8 @@ export const SEED_ENTRIES: OstEntry[] = [
     sceneTimestamp: '00:13:40',
     makingOfContext:
       'Christopher Nolan sent Zimmer a single page about a father and daughter without mentioning space travel. Zimmer centered the score on the 1926 Harrison & Harrison pipe organ at Temple Church in London, performed by Roger Sayer.',
+    soundDescription:
+      'Fast, repeating pipe organ arpeggios layered over steady piano notes. Keeps pushing forward with tight dynamics and a big low-end swell in the second half.',
     moods: ['Awe-Inspiring', 'Urgent', 'Yearning'],
     genres: ['Minimalist', 'Neo-Classical'],
     instruments: ['Pipe Organ', 'Piano', 'Strings'],
@@ -135,6 +139,8 @@ export const SEED_ENTRIES: OstEntry[] = [
     sceneTimestamp: '02:39:10',
     makingOfContext:
       'Morricone wrote the music before filming ended so Leone could play it on set and cut the scene to match the track. Edda Dell’Orso sang the wordless soprano over bells, English horn, and timpani.',
+    soundDescription:
+      'Opens softly with piano and oboe over tolling bells, picks up pace with timpani and brass, then climbs into a loud solo soprano melody backed by full orchestra and choir.',
     moods: ['Triumphant', 'Urgent', 'Heroic'],
     genres: ['Spaghetti Western', 'Orchestral', 'Choral'],
     instruments: ['Solo Soprano', 'Strings', 'Oboe', 'French Horn', 'Timpani'],
@@ -162,6 +168,8 @@ export const SEED_ENTRIES: OstEntry[] = [
     sceneTimestamp: '00:01:15',
     makingOfContext:
       'Written in 2004 for Max Richter’s album The Blue Notebooks and scored for a string quintet (two violins, viola, two cellos). Because Villeneuve reused the existing recording at the start and end of the film, Jóhann Jóhannsson’s original score was ruled ineligible for the Best Original Score Oscar.',
+    soundDescription:
+      'Slow, sparse string quintet playing long descending chords. Low cellos hold the base while higher violins come in softly with no percussion.',
     moods: ['Melancholic', 'Tragic', 'Reflective'],
     genres: ['Neo-Classical', 'Minimalist', 'Chamber'],
     instruments: ['Strings', 'Cello', 'Violin'],
@@ -189,6 +197,8 @@ export const SEED_ENTRIES: OstEntry[] = [
     sceneTimestamp: '00:07:30',
     makingOfContext:
       'Howard Shore separated the Shire from the rest of Middle-earth by using folk instruments like Irish tin whistle, bodhrán, fiddle, and hammered dulcimer. Variants of this pentatonic melody return throughout all three films.',
+    soundDescription:
+      'Light, steady folk melody led by tin whistle and fiddle over soft strings, harp, and gentle plucked accompaniment.',
     moods: ['Pastoral', 'Serene', 'Nostalgic'],
     genres: ['Folk', 'Orchestral'],
     instruments: ['Tin Whistle', 'Fiddle', 'Strings', 'Woodwinds', 'Harp'],
@@ -216,6 +226,8 @@ export const SEED_ENTRIES: OstEntry[] = [
     sceneTimestamp: '01:55:20',
     makingOfContext:
       'Written at a 16th-century monastery in Italy for Einaudi’s album In a Time Lapse and recorded with I Virtuosi Italiani and violinist Daniel Hope. A repeating piano ostinato runs underneath as the violins build higher on each pass.',
+    soundDescription:
+      'A continuous, brisk piano pattern drives the track from start to finish while solo violin and strings gradually double in volume and octave.',
     moods: ['Euphoric', 'Bittersweet', 'Yearning'],
     genres: ['Neo-Classical', 'Minimalist', 'Chamber'],
     instruments: ['Piano', 'Violin', 'Strings', 'Cello'],
@@ -243,6 +255,8 @@ export const SEED_ENTRIES: OstEntry[] = [
     sceneTimestamp: '00:41:20',
     makingOfContext:
       'Powell combined a 90-piece orchestra with Scottish instruments including fiddle, penny whistle, and smallpipes. The rhythm shifts from hesitant syncopation to a full brass theme as the flight steadies.',
+    soundDescription:
+      'Begins bouncy and syncopated with plucked strings and woodwinds, dips into a brief quiet pause, then breaks into loud horns, rolling percussion, and soaring strings.',
     moods: ['Euphoric', 'Heroic', 'Triumphant'],
     genres: ['Epic Symphonic', 'Folk', 'Orchestral'],
     instruments: ['French Horn', 'Strings', 'Bagpipes', 'Fiddle', 'Percussion'],
@@ -270,6 +284,8 @@ export const SEED_ENTRIES: OstEntry[] = [
     sceneTimestamp: '00:24:10',
     makingOfContext:
       'Originally written by Shigeru Umebayashi for Seijun Suzuki’s 1991 film Yumeji. Wong Kar-wai reused the waltz in 1962 Hong Kong, carried by solo cello over pizzicato strings and celesta.',
+    soundDescription:
+      'A slow 3/4 waltz with a plucked string pulse, sparse celesta notes, and a sustained, trembling cello melody on top.',
     moods: ['Melancholic', 'Intimate', 'Haunting'],
     genres: ['Waltz', 'Chamber', 'Neo-Classical'],
     instruments: ['Cello', 'Strings', 'Celesta', 'Violin'],

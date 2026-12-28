@@ -54,6 +54,7 @@ export const ExhibitEditorModal: React.FC<ExhibitEditorModalProps> = ({
   const [sceneTimestamp, setSceneTimestamp] = useState(existingEntry?.sceneTimestamp ?? '');
   const [sceneContext, setSceneContext] = useState(existingEntry?.sceneContext ?? '');
   const [makingOfContext, setMakingOfContext] = useState(existingEntry?.makingOfContext ?? '');
+  const [soundDescription, setSoundDescription] = useState(existingEntry?.soundDescription ?? '');
   const [moods, setMoods] = useState<string[]>(existingEntry?.moods ?? []);
   const [genres, setGenres] = useState<string[]>(existingEntry?.genres ?? []);
   const [instruments, setInstruments] = useState<string[]>(existingEntry?.instruments ?? []);
@@ -146,6 +147,7 @@ export const ExhibitEditorModal: React.FC<ExhibitEditorModalProps> = ({
       sceneContext: sceneContext.trim(),
       sceneTimestamp: sceneTimestamp.trim(),
       makingOfContext: makingOfContext.trim(),
+      soundDescription: soundDescription.trim(),
       moods,
       genres,
       instruments,
@@ -408,6 +410,19 @@ export const ExhibitEditorModal: React.FC<ExhibitEditorModalProps> = ({
                 placeholder="Recording notes, instrumentation choices, or production background."
                 value={makingOfContext}
                 onChange={(e) => setMakingOfContext(e.target.value)}
+              />
+            </div>
+
+            <div className="form-field full">
+              <label className="form-label" htmlFor="ost-sound">
+                What It Sounds Like
+              </label>
+              <textarea
+                id="ost-sound"
+                className="form-textarea"
+                placeholder="Tempo, dynamics, lead instruments, or how the track builds."
+                value={soundDescription}
+                onChange={(e) => setSoundDescription(e.target.value)}
               />
             </div>
 

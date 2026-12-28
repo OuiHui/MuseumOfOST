@@ -17,6 +17,7 @@ export interface OstEntry {
   sceneContext: string;
   sceneTimestamp: string;
   makingOfContext: string;
+  soundDescription: string;
   moods: string[];
   genres: string[];
   instruments: string[];
