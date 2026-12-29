@@ -7,6 +7,7 @@ import {
   Disc3,
   Edit3,
   ExternalLink,
+  FileMusic,
   Film,
   Music2,
   Pin,
@@ -53,6 +54,25 @@ export const ExhibitDetailModal: React.FC<ExhibitDetailModalProps> = ({
     (entry.spotifyTrackId
       ? `https://open.spotify.com/track/${entry.spotifyTrackId}`
       : buildSpotifySearchUrl(entry.title, entry.composer));
+
+  let sheetMusicHref = '';
+  let sheetMusicHost = '';
+  let sheetMusicIsImage = false;
+  const rawSheetUrl = (entry.sheetMusicUrl ?? '').trim();
+  if (rawSheetUrl) {
+    try {
+      const parsed = new URL(rawSheetUrl);
+      if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+        sheetMusicHref = parsed.toString();
+        sheetMusicHost = parsed.hostname.replace(/^www\./, '');
+        sheetMusicIsImage = /\.(png|jpe?g|webp|gif|svg)$/i.test(parsed.pathname);
+      }
+    } catch {
+      // Ignore invalid URLs
+    }
+  }
+  const sheetMusicNote = (entry.sheetMusicNote ?? '').trim();
+  const hasSheetMusic = Boolean(sheetMusicHref || sheetMusicNote);
 
   const handleDelete = () => {
     onDelete(entry.id);
@@ -285,6 +305,36 @@ export const ExhibitDetailModal: React.FC<ExhibitDetailModalProps> = ({
                 <p className="plaque-empty">No sound description added yet.</p>
               )}
             </section>
+
+            {hasSheetMusic && (
+              <section className="plaque plaque-wide">
+                <div className="plaque-header">
+                  <span className="plaque-label">
+                    <FileMusic size={13} /> Sheet Music
+                  </span>
+                  {sheetMusicHref && (
+                    <a
+                      href={sheetMusicHref}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="btn btn-sm"
+                      style={{ textDecoration: 'none' }}
+                    >
+                      <ExternalLink size={12} /> Open{sheetMusicHost ? ` (${sheetMusicHost})` : ''}
+                    </a>
+                  )}
+                </div>
+                {sheetMusicNote && <p className="plaque-text">{sheetMusicNote}</p>}
+                {sheetMusicIsImage && (
+                  <img
+                    src={sheetMusicHref}
+                    alt={`Sheet music for ${entry.title}`}
+                    className="sheet-music-preview"
+                    loading="lazy"
+                  />
+                )}
+              </section>
+            )}
           </div>
 
           <section className="sonic-palette">

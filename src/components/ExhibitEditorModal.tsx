@@ -55,6 +55,8 @@ export const ExhibitEditorModal: React.FC<ExhibitEditorModalProps> = ({
   const [sceneContext, setSceneContext] = useState(existingEntry?.sceneContext ?? '');
   const [makingOfContext, setMakingOfContext] = useState(existingEntry?.makingOfContext ?? '');
   const [soundDescription, setSoundDescription] = useState(existingEntry?.soundDescription ?? '');
+  const [sheetMusicUrl, setSheetMusicUrl] = useState(existingEntry?.sheetMusicUrl ?? '');
+  const [sheetMusicNote, setSheetMusicNote] = useState(existingEntry?.sheetMusicNote ?? '');
   const [moods, setMoods] = useState<string[]>(existingEntry?.moods ?? []);
   const [genres, setGenres] = useState<string[]>(existingEntry?.genres ?? []);
   const [instruments, setInstruments] = useState<string[]>(existingEntry?.instruments ?? []);
@@ -148,6 +150,8 @@ export const ExhibitEditorModal: React.FC<ExhibitEditorModalProps> = ({
       sceneTimestamp: sceneTimestamp.trim(),
       makingOfContext: makingOfContext.trim(),
       soundDescription: soundDescription.trim(),
+      sheetMusicUrl: sheetMusicUrl.trim(),
+      sheetMusicNote: sheetMusicNote.trim(),
       moods,
       genres,
       instruments,
@@ -423,6 +427,35 @@ export const ExhibitEditorModal: React.FC<ExhibitEditorModalProps> = ({
                 placeholder="Tempo, dynamics, lead instruments, or how the track builds."
                 value={soundDescription}
                 onChange={(e) => setSoundDescription(e.target.value)}
+              />
+            </div>
+
+            <div className="form-section-title">Sheet Music (Optional)</div>
+
+            <div className="form-field">
+              <label className="form-label" htmlFor="ost-sheet-url">
+                Sheet Music URL
+              </label>
+              <input
+                id="ost-sheet-url"
+                type="url"
+                className="form-input"
+                placeholder="https://musescore.com/... or PDF / image link"
+                value={sheetMusicUrl}
+                onChange={(e) => setSheetMusicUrl(e.target.value)}
+              />
+            </div>
+
+            <div className="form-field">
+              <label className="form-label" htmlFor="ost-sheet-note">
+                Arrangement Note
+              </label>
+              <input
+                id="ost-sheet-note"
+                className="form-input"
+                placeholder="e.g. Solo piano, full score, cello & piano"
+                value={sheetMusicNote}
+                onChange={(e) => setSheetMusicNote(e.target.value)}
               />
             </div>
 

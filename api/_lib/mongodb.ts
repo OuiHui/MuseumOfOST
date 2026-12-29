@@ -128,6 +128,8 @@ export function sanitizeEntry(input: unknown): OstEntry | null {
     sceneTimestamp: asString(raw.sceneTimestamp),
     makingOfContext: asString(raw.makingOfContext),
     soundDescription: asString(raw.soundDescription),
+    sheetMusicUrl: asString(raw.sheetMusicUrl),
+    sheetMusicNote: asString(raw.sheetMusicNote),
     moods: asStringArray(raw.moods),
     genres: asStringArray(raw.genres),
     instruments: asStringArray(raw.instruments),

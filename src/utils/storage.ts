@@ -133,6 +133,8 @@ export function exportEntriesToCsv(entries: OstEntry[]): void {
     'Scene Context',
     'Making Of Context',
     'What It Sounds Like',
+    'Sheet Music URL',
+    'Sheet Music Note',
     'Spotify URL',
     'Playlist Source',
   ];
@@ -163,6 +165,8 @@ export function exportEntriesToCsv(entries: OstEntry[]): void {
       e.sceneContext,
       e.makingOfContext,
       e.soundDescription ?? '',
+      e.sheetMusicUrl ?? '',
+      e.sheetMusicNote ?? '',
       e.spotifyUrl,
       e.playlistSource,
     ]
