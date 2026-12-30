@@ -1,7 +1,21 @@
 export type MediaType = 'Film' | 'Series' | 'Anime' | 'Game' | 'Other';
+export type MuseumKind = 'ost' | 'classical' | 'song';
+
+export interface MuseumConfig {
+  id: string;
+  name: string;
+  subtitle: string;
+  catalogPrefix: string;
+  kind: MuseumKind;
+  accentHue?: number;
+  defaultGenres?: string[];
+  createdAt: string;
+}
 
 export interface OstEntry {
   id: string;
+  /** Which museum this entry belongs to (defaults to 'ost' for legacy entries) */
+  museumId?: string;
   catalogNumber: string;
   title: string;
   sourceTitle: string;
@@ -16,6 +30,14 @@ export interface OstEntry {
   spotifyUrl: string;
   sceneContext: string;
   sceneTimestamp: string;
+  /** Used by lyrical/song museums instead of scene context */
+  songMeaning?: string;
+  /** Used by lyrical/song museums */
+  lyrics?: string;
+  /** Used by classical museums (e.g. Baroque, Classical, Romantic) */
+  era?: string;
+  /** Optional parent work for classical museums (e.g. Symphony No. 9 in D minor, Op. 125) */
+  majorWork?: string;
   makingOfContext: string;
   soundDescription: string;
   sheetMusicUrl?: string;
@@ -52,6 +74,7 @@ export interface FilterState {
   instruments: string[];
   composer: string;
   mediaType: MediaType | '';
+  era: string;
   needsContextOnly: boolean;
   sortBy: SortField;
   sortDir: SortDirection;
@@ -75,6 +98,17 @@ export interface SpotifyPlaylistSummary {
   totalTracks: number;
 }
 
+export interface SpotifyTrackSearchResult {
+  id: string;
+  title: string;
+  composer: string;
+  album: string;
+  year: number | null;
+  durationMs: number | null;
+  artworkUrl: string;
+  spotifyUrl: string;
+}
+
 export interface ImportedTrackDraft {
   tempId: string;
   title: string;
@@ -95,5 +129,7 @@ export interface MuseumExportPayload {
   app: 'Museum of OST';
   version: 1;
   exportedAt: string;
+  museums?: MuseumConfig[];
+  activeMuseumId?: string;
   entries: OstEntry[];
 }

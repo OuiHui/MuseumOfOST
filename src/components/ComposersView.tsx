@@ -1,10 +1,11 @@
 import React, { useMemo } from 'react';
 import { ChevronRight, Trash2 } from 'lucide-react';
-import type { OstEntry } from '../types/ost';
+import type { MuseumKind, OstEntry } from '../types/ost';
 import { formatDuration } from '../utils/spotify';
 
 interface ComposersViewProps {
   entries: OstEntry[];
+  museumKind?: MuseumKind;
   onOpen: (entry: OstEntry) => void;
   onDelete: (id: string) => void;
   onFilterComposer: (composer: string) => void;
@@ -12,14 +13,17 @@ interface ComposersViewProps {
 
 export const ComposersView: React.FC<ComposersViewProps> = ({
   entries,
+  museumKind = 'ost',
   onOpen,
   onDelete,
   onFilterComposer,
 }) => {
+  const isSong = museumKind === 'song';
+  const isClassical = museumKind === 'classical';
   const groups = useMemo(() => {
     const map = new Map<string, OstEntry[]>();
     for (const entry of entries) {
-      const key = entry.composer.trim() || 'Unknown Composer';
+      const key = entry.composer.trim() || (isSong ? 'Unknown Artist' : 'Unknown Composer');
       const list = map.get(key) ?? [];
       list.push(entry);
       map.set(key, list);
@@ -34,13 +38,17 @@ export const ComposersView: React.FC<ComposersViewProps> = ({
         return { composer, items: sortedItems, moods, instruments, totalMs };
       })
       .sort((a, b) => b.items.length - a.items.length || a.composer.localeCompare(b.composer));
-  }, [entries]);
+  }, [entries, isSong]);
 
   if (groups.length === 0) {
     return (
       <div className="empty-state">
-        <h3>No composers archived yet</h3>
-        <p>Add a soundtrack or import a Spotify playlist to group tracks by composer.</p>
+        <h3>{isSong ? 'No artists archived yet' : 'No composers archived yet'}</h3>
+        <p>
+          {isSong
+            ? 'Add a song or import a Spotify playlist to group tracks by artist.'
+            : 'Add a soundtrack or import a Spotify playlist to group tracks by composer.'}
+        </p>
       </div>
     );
   }
@@ -89,8 +97,13 @@ export const ComposersView: React.FC<ComposersViewProps> = ({
                       {item.title}
                     </div>
                     <div style={{ fontSize: '0.75rem', color: 'var(--gold-bright)', opacity: 0.85 }}>
-                      {item.sourceTitle || 'Untitled'}
-                      {item.year ? ` (${item.year})` : ''}
+                      {isClassical
+                        ? [item.majorWork?.trim() || item.era?.trim() || 'Classical Work', item.year ? `(${item.year})` : '']
+                            .filter(Boolean)
+                            .join(' ')
+                        : `${(isSong ? item.album || item.sourceTitle : item.sourceTitle) || 'Untitled'}${
+                            item.year ? ` (${item.year})` : ''
+                          }`}
                     </div>
                   </div>
                   <ChevronRight size={15} style={{ color: 'var(--muted)', flexShrink: 0 }} />

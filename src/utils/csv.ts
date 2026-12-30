@@ -142,6 +142,8 @@ export function draftsToEntries(
   drafts: ImportedTrackDraft[],
   existingEntries: OstEntry[],
   options: {
+    museumId?: string;
+    catalogPrefix?: string;
     defaultMediaType: MediaType;
     defaultMoods: string[];
     defaultGenres: string[];
@@ -151,12 +153,15 @@ export function draftsToEntries(
   const now = new Date().toISOString();
   const working = [...existingEntries];
   const created: OstEntry[] = [];
+  const museumId = options.museumId || 'ost';
+  const catalogPrefix = options.catalogPrefix || 'OST';
 
   for (const d of drafts) {
     if (!d.selected) continue;
-    const catalogNumber = generateNextCatalogNumber(working);
+    const catalogNumber = generateNextCatalogNumber(working, catalogPrefix);
     const entry: OstEntry = {
       id: createEntryId(),
+      museumId,
       catalogNumber,
       title: d.title.trim(),
       sourceTitle: d.sourceTitle.trim() || guessSourceTitleFromAlbum(d.album),
@@ -170,6 +175,10 @@ export function draftsToEntries(
       spotifyUrl: d.spotifyUrl.trim(),
       sceneContext: '',
       sceneTimestamp: '',
+      songMeaning: '',
+      lyrics: '',
+      era: '',
+      majorWork: '',
       makingOfContext: '',
       soundDescription: '',
       sheetMusicUrl: '',

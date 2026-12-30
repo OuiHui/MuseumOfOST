@@ -1,11 +1,12 @@
 import React from 'react';
 import { Disc3, Edit3, PenLine, Trash2 } from 'lucide-react';
-import type { OstEntry } from '../types/ost';
+import type { MuseumKind, OstEntry } from '../types/ost';
 import { completenessScore, formatDuration, isNeedsContext } from '../utils/spotify';
 import { ArtworkPoster } from './ArtworkPoster';
 
 interface ExhibitCardProps {
   entry: OstEntry;
+  museumKind?: MuseumKind;
   onOpen: (entry: OstEntry) => void;
   onEdit: (entry: OstEntry) => void;
   onDelete: (id: string) => void;
@@ -14,13 +15,26 @@ interface ExhibitCardProps {
 
 export const ExhibitCard: React.FC<ExhibitCardProps> = ({
   entry,
+  museumKind = 'ost',
   onOpen,
   onEdit,
   onDelete,
   onFilterTag,
 }) => {
-  const needsNotes = isNeedsContext(entry);
-  const pct = completenessScore(entry);
+  const isSong = museumKind === 'song';
+  const isClassical = museumKind === 'classical';
+  const needsNotes = isNeedsContext(entry, museumKind);
+  const pct = completenessScore(entry, museumKind);
+  const subtitleText = isClassical
+    ? (entry.majorWork ?? '').trim()
+    : isSong
+      ? entry.album || entry.sourceTitle || ''
+      : entry.sourceTitle || 'Untitled Feature';
+  const snippetText = isClassical
+    ? entry.soundDescription.trim() || entry.makingOfContext.trim()
+    : isSong
+      ? (entry.songMeaning ?? '').trim() || (entry.lyrics ?? '').trim()
+      : entry.sceneContext;
 
   return (
     <article
@@ -38,7 +52,7 @@ export const ExhibitCard: React.FC<ExhibitCardProps> = ({
       <div className="exhibit-plate">
         <ArtworkPoster
           artworkUrl={entry.artworkUrl}
-          sourceTitle={entry.sourceTitle}
+          sourceTitle={subtitleText}
           title={entry.title}
           accentHue={entry.accentHue}
         />
@@ -79,8 +93,17 @@ export const ExhibitCard: React.FC<ExhibitCardProps> = ({
             </span>
           )}
           {needsNotes && (
-            <span className="badge-mini draft" title="Missing scene context, notes, moods, or instruments">
-              <PenLine size={10} /> Needs Context
+            <span
+              className="badge-mini draft"
+              title={
+                isClassical
+                  ? 'Missing era, notes, moods, or instruments'
+                  : isSong
+                    ? 'Missing song meaning, lyrics, moods, or genres'
+                    : 'Missing scene context, notes, moods, or instruments'
+              }
+            >
+              <PenLine size={10} /> {isSong || isClassical ? 'Needs Notes' : 'Needs Context'}
             </span>
           )}
         </div>
@@ -90,24 +113,32 @@ export const ExhibitCard: React.FC<ExhibitCardProps> = ({
         <div className="exhibit-header">
           <div>
             <h3 className="exhibit-title">{entry.title}</h3>
-            <p className="exhibit-source">
-              {entry.sourceTitle || 'Untitled Feature'}
-              {entry.year ? ` · ${entry.year}` : ''}
-            </p>
+            {(subtitleText || entry.year) && (
+              <p className="exhibit-source">
+                {subtitleText}
+                {subtitleText && entry.year ? ` · ${entry.year}` : entry.year || ''}
+              </p>
+            )}
           </div>
         </div>
 
         <div className="exhibit-composer">
-          <span>{entry.composer || 'Unknown Composer'}</span>
-          <span style={{ fontFamily: 'var(--font-mono)', fontSize: '0.68rem', color: 'var(--muted)' }}>
-            {entry.mediaType}
+          <span>{entry.composer || (isSong ? 'Unknown Artist' : 'Unknown Composer')}</span>
+          <span style={{ fontFamily: 'var(--font-mono)', fontSize: '0.68rem', color: isClassical && entry.era ? 'var(--gold-bright)' : 'var(--muted)' }}>
+            {isClassical ? entry.era || '' : isSong ? entry.genres[0] || '' : entry.mediaType}
           </span>
         </div>
 
-        {entry.sceneContext ? (
-          <p className="exhibit-snippet">{entry.sceneContext}</p>
+        {snippetText ? (
+          <p className="exhibit-snippet">{snippetText}</p>
         ) : (
-          <p className="exhibit-snippet empty">No scene notes yet.</p>
+          <p className="exhibit-snippet empty">
+            {isClassical
+              ? 'No history or sound notes yet.'
+              : isSong
+                ? 'No song meaning or lyrics yet.'
+                : 'No scene notes yet.'}
+          </p>
         )}
 
         <div className="tag-row">

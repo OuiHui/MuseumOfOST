@@ -4,10 +4,12 @@ import {
   ArrowUpNarrowWide,
   BookOpen,
   Check,
+  ChevronsUpDown,
   Cloud,
   CloudOff,
   Disc3,
   Download,
+  Edit3,
   FileJson,
   FileSpreadsheet,
   Inbox,
@@ -31,12 +33,14 @@ import { ComposersView } from './components/ComposersView';
 import { ExhibitCard } from './components/ExhibitCard';
 import { ExhibitDetailModal } from './components/ExhibitDetailModal';
 import { ExhibitEditorModal } from './components/ExhibitEditorModal';
-import { ImportModal } from './components/ImportModal';
-import { SEED_ENTRIES } from './data/seedData';
+import { ImportModal, type ImportTab } from './components/ImportModal';
+import { MuseumManagerModal } from './components/MuseumManagerModal';
+import { DEFAULT_MUSEUM, DEFAULT_MUSEUM_ID, SEED_ENTRIES } from './data/seedData';
 import type {
   ActiveTab,
   FilterState,
   MediaType,
+  MuseumConfig,
   OstEntry,
   SortField,
   SpotifyAuthConfig,
@@ -51,22 +55,31 @@ import {
 import {
   deleteRemoteEntry,
   fetchRemoteEntries,
+  fetchRemoteMuseums,
   loadAdminToken,
   replaceRemoteEntries,
   saveAdminToken,
   saveRemoteEntry,
+  saveRemoteMuseums,
   upsertRemoteEntries,
   type ApiResult,
 } from './utils/api';
 import {
+  ensureDefaultMuseum,
   exportEntriesToCsv,
   exportEntriesToJson,
+  getEntryMuseumId,
+  getMuseumMonogram,
+  loadActiveMuseumId,
   loadEntries,
+  loadMuseums,
   loadSpotifyAuth,
-  loadSpotlightId,
+  loadSpotlights,
+  saveActiveMuseumId,
   saveEntries,
+  saveMuseums,
   saveSpotifyAuth,
-  saveSpotlightId,
+  saveSpotlights,
 } from './utils/storage';
 
 const DEFAULT_FILTERS: FilterState = {
@@ -76,6 +89,7 @@ const DEFAULT_FILTERS: FilterState = {
   instruments: [],
   composer: '',
   mediaType: '',
+  era: '',
   needsContextOnly: false,
   sortBy: 'createdAt',
   sortDir: 'desc',
@@ -94,17 +108,24 @@ const SORT_LABELS: Record<SortField, string> = {
 
 export default function App() {
   const [entries, setEntries] = useState<OstEntry[]>(() => loadEntries());
+  const [museums, setMuseums] = useState<MuseumConfig[]>(() => loadMuseums());
+  const [activeMuseumId, setActiveMuseumId] = useState<string>(() => loadActiveMuseumId());
   const [spotifyAuth, setSpotifyAuth] = useState<SpotifyAuthConfig | null>(() => loadSpotifyAuth());
   const [activeTab, setActiveTab] = useState<ActiveTab>('exhibition');
   const [viewMode, setViewMode] = useState<ViewMode>('gallery');
   const [filters, setFilters] = useState<FilterState>(DEFAULT_FILTERS);
   const [filtersOpen, setFiltersOpen] = useState(false);
 
-  const [spotlightId, setSpotlightId] = useState<string>(() => loadSpotlightId());
+  const [spotlights, setSpotlights] = useState<Record<string, string>>(() => loadSpotlights());
   const [selectedEntryId, setSelectedEntryId] = useState<string | null>(null);
   const [editingEntry, setEditingEntry] = useState<OstEntry | null | 'new'>(null);
+  const [managingMuseum, setManagingMuseum] = useState<MuseumConfig | null | 'new' | 'closed'>(
+    'closed',
+  );
   const [importOpen, setImportOpen] = useState(false);
+  const [importInitialTab, setImportInitialTab] = useState<ImportTab | undefined>(undefined);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [switcherOpen, setSwitcherOpen] = useState(false);
   const [toast, setToast] = useState<{ message: string; undo?: () => void } | null>(null);
   const [syncStatus, setSyncStatus] = useState<'connecting' | 'cloud' | 'local' | 'error'>(
     'connecting',
@@ -112,8 +133,43 @@ export default function App() {
   const [adminProtected, setAdminProtected] = useState(false);
 
   const menuRef = useRef<HTMLDivElement | null>(null);
+  const switcherRef = useRef<HTMLDivElement | null>(null);
   const syncStatusRef = useRef(syncStatus);
   syncStatusRef.current = syncStatus;
+
+  const activeMuseum = useMemo(
+    () => museums.find((m) => m.id === activeMuseumId) ?? museums[0] ?? DEFAULT_MUSEUM,
+    [museums, activeMuseumId],
+  );
+  const isSongMuseum = activeMuseum.kind === 'song';
+  const isClassicalMuseum = activeMuseum.kind === 'classical';
+
+  const sortLabels = useMemo<Record<SortField, string>>(
+    () => ({
+      ...SORT_LABELS,
+      sourceTitle: isClassicalMuseum
+        ? 'Major Work'
+        : isSongMuseum
+          ? 'Album / Record'
+          : 'Film / Source',
+      composer: isSongMuseum ? 'Artist' : 'Composer',
+    }),
+    [isClassicalMuseum, isSongMuseum],
+  );
+
+  const museumCounts = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const e of entries) {
+      const mId = getEntryMuseumId(e);
+      counts[mId] = (counts[mId] ?? 0) + 1;
+    }
+    return counts;
+  }, [entries]);
+
+  const museumEntries = useMemo(
+    () => entries.filter((e) => getEntryMuseumId(e) === activeMuseum.id),
+    [entries, activeMuseum.id],
+  );
 
   const showToast = (message: string, undo?: () => void) => {
     setToast({ message, undo });
@@ -147,12 +203,21 @@ export default function App() {
   }, [entries]);
 
   useEffect(() => {
+    saveMuseums(museums);
+  }, [museums]);
+
+  useEffect(() => {
+    saveActiveMuseumId(activeMuseum.id);
+    document.title = activeMuseum.name;
+  }, [activeMuseum.id, activeMuseum.name]);
+
+  useEffect(() => {
     saveSpotifyAuth(spotifyAuth);
   }, [spotifyAuth]);
 
   useEffect(() => {
-    saveSpotlightId(spotlightId);
-  }, [spotlightId]);
+    saveSpotlights(spotlights);
+  }, [spotlights]);
 
   // Hydrate from MongoDB API when deployed on Vercel (falls back to localStorage on static hosts)
   useEffect(() => {
@@ -170,6 +235,17 @@ export default function App() {
             const seeded = await replaceRemoteEntries(seed);
             if (!cancelled && seeded.status !== 'ok') {
               handleApiWriteResult(seeded, 'initialize archive');
+            }
+          }
+        }
+        const museumRes = await fetchRemoteMuseums();
+        if (!cancelled && museumRes.status === 'ok') {
+          if (museumRes.data.initialized && museumRes.data.museums.length > 0) {
+            setMuseums(ensureDefaultMuseum(museumRes.data.museums));
+          } else if (!result.data.adminProtected || loadAdminToken()) {
+            const localMuseums = loadMuseums();
+            if (localMuseums.length > 1) {
+              await saveRemoteMuseums(localMuseums);
             }
           }
         }
@@ -210,7 +286,9 @@ export default function App() {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        if (editingEntry !== null) {
+        if (managingMuseum !== 'closed') {
+          setManagingMuseum('closed');
+        } else if (editingEntry !== null) {
           setEditingEntry(null);
         } else if (importOpen) {
           setImportOpen(false);
@@ -218,12 +296,17 @@ export default function App() {
           setSelectedEntryId(null);
         } else if (menuOpen) {
           setMenuOpen(false);
+        } else if (switcherOpen) {
+          setSwitcherOpen(false);
         }
       }
     };
     const onClickOutside = (e: MouseEvent) => {
       if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
         setMenuOpen(false);
+      }
+      if (switcherRef.current && !switcherRef.current.contains(e.target as Node)) {
+        setSwitcherOpen(false);
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -232,21 +315,23 @@ export default function App() {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('mousedown', onClickOutside);
     };
-  }, [editingEntry, importOpen, selectedEntryId, menuOpen]);
+  }, [managingMuseum, editingEntry, importOpen, selectedEntryId, menuOpen, switcherOpen]);
 
-  // Facets & stats derived from collection
+  // Facets & stats derived from active museum's collection
   const facets = useMemo(() => {
     const moods = new Set<string>();
     const genres = new Set<string>();
     const instruments = new Set<string>();
     const composers = new Set<string>();
+    const eras = new Set<string>();
     let totalDurationMs = 0;
 
-    for (const e of entries) {
+    for (const e of museumEntries) {
       e.moods.forEach((m) => moods.add(m));
       e.genres.forEach((g) => genres.add(g));
       e.instruments.forEach((i) => instruments.add(i));
       if (e.composer.trim()) composers.add(e.composer.trim());
+      if (e.era?.trim()) eras.add(e.era.trim());
       if (e.durationMs) totalDurationMs += e.durationMs;
     }
 
@@ -255,44 +340,59 @@ export default function App() {
       genres: Array.from(genres).sort((a, b) => a.localeCompare(b)),
       instruments: Array.from(instruments).sort((a, b) => a.localeCompare(b)),
       composers: Array.from(composers).sort((a, b) => a.localeCompare(b)),
+      eras: Array.from(eras).sort((a, b) => a.localeCompare(b)),
       totalDurationMs,
     };
-  }, [entries]);
+  }, [museumEntries]);
 
   const unannotatedEntries = useMemo(
-    () => entries.filter((e) => isNeedsContext(e)),
-    [entries],
+    () => museumEntries.filter((e) => isNeedsContext(e, activeMuseum.kind)),
+    [museumEntries, activeMuseum.kind],
   );
 
-  // Spotlight hero selection
+  // Spotlight hero selection (per museum)
+  const activeSpotlightId = spotlights[activeMuseum.id] ?? '';
   const spotlightEntry = useMemo(() => {
-    if (entries.length === 0) return null;
-    return entries.find((e) => e.id === spotlightId) ?? entries[0];
-  }, [entries, spotlightId]);
+    if (museumEntries.length === 0) return null;
+    return museumEntries.find((e) => e.id === activeSpotlightId) ?? museumEntries[0];
+  }, [museumEntries, activeSpotlightId]);
+
+  const setActiveSpotlightId = (id: string) => {
+    setSpotlights((prev) => ({ ...prev, [activeMuseum.id]: id }));
+  };
 
   const handleSetSpotlight = (id: string) => {
-    setSpotlightId(id);
-    const target = entries.find((e) => e.id === id);
+    setActiveSpotlightId(id);
+    const target = museumEntries.find((e) => e.id === id);
     if (target) {
       showToast(`Spotlight set to "${target.title}"`);
     }
   };
 
   const handleNextSpotlight = () => {
-    if (!spotlightEntry || entries.length <= 1) return;
-    const currentIndex = entries.findIndex((e) => e.id === spotlightEntry.id);
-    const nextEntry = entries[(currentIndex + 1) % entries.length];
-    setSpotlightId(nextEntry.id);
+    if (!spotlightEntry || museumEntries.length <= 1) return;
+    const currentIndex = museumEntries.findIndex((e) => e.id === spotlightEntry.id);
+    const nextEntry = museumEntries[(currentIndex + 1) % museumEntries.length];
+    setActiveSpotlightId(nextEntry.id);
   };
 
   // Filtered + sorted collection
   const filteredEntries = useMemo(() => {
     const q = filters.search.trim().toLowerCase();
 
-    const base = entries.filter((e) => {
-      if (activeTab === 'unannotated' && !isNeedsContext(e)) return false;
-      if (filters.needsContextOnly && !isNeedsContext(e)) return false;
-      if (filters.mediaType && e.mediaType !== filters.mediaType) return false;
+    const base = museumEntries.filter((e) => {
+      if (activeTab === 'unannotated' && !isNeedsContext(e, activeMuseum.kind)) return false;
+      if (filters.needsContextOnly && !isNeedsContext(e, activeMuseum.kind)) return false;
+      if (!isSongMuseum && !isClassicalMuseum && filters.mediaType && e.mediaType !== filters.mediaType) {
+        return false;
+      }
+      if (
+        isClassicalMuseum &&
+        filters.era &&
+        (e.era ?? '').toLowerCase() !== filters.era.toLowerCase()
+      ) {
+        return false;
+      }
       if (filters.composer && e.composer.toLowerCase() !== filters.composer.toLowerCase()) {
         return false;
       }
@@ -325,6 +425,11 @@ export default function App() {
           e.composer,
           e.album,
           e.sceneContext,
+          e.songMeaning ?? '',
+          e.lyrics ?? '',
+          e.era ?? '',
+          e.majorWork ?? '',
+          e.keySignature,
           e.makingOfContext,
           e.soundDescription ?? '',
           e.playlistSource,
@@ -347,7 +452,20 @@ export default function App() {
         case 'title':
           return a.title.localeCompare(b.title) * dir;
         case 'sourceTitle':
-          return a.sourceTitle.localeCompare(b.sourceTitle) * dir;
+          return (
+            (isClassicalMuseum
+              ? a.majorWork || a.sourceTitle
+              : isSongMuseum
+                ? a.album || a.sourceTitle
+                : a.sourceTitle
+            ).localeCompare(
+              isClassicalMuseum
+                ? b.majorWork || b.sourceTitle
+                : isSongMuseum
+                  ? b.album || b.sourceTitle
+                  : b.sourceTitle,
+            ) * dir
+          );
         case 'composer':
           return a.composer.localeCompare(b.composer) * dir;
         case 'year':
@@ -357,17 +475,20 @@ export default function App() {
         case 'catalogNumber':
           return a.catalogNumber.localeCompare(b.catalogNumber, undefined, { numeric: true }) * dir;
         case 'completeness':
-          return (completenessScore(a) - completenessScore(b)) * dir;
+          return (
+            (completenessScore(a, activeMuseum.kind) - completenessScore(b, activeMuseum.kind)) *
+            dir
+          );
         case 'createdAt':
         default:
           return a.createdAt.localeCompare(b.createdAt) * dir;
       }
     });
-  }, [entries, filters, activeTab]);
+  }, [museumEntries, filters, activeTab, activeMuseum.kind, isSongMuseum, isClassicalMuseum]);
 
   const selectedEntry = useMemo(
-    () => entries.find((e) => e.id === selectedEntryId) ?? null,
-    [entries, selectedEntryId],
+    () => museumEntries.find((e) => e.id === selectedEntryId) ?? null,
+    [museumEntries, selectedEntryId],
   );
 
   const selectedIndexInFiltered = useMemo(
@@ -380,8 +501,61 @@ export default function App() {
     filters.genres.length +
     filters.instruments.length +
     (filters.composer ? 1 : 0) +
-    (filters.mediaType ? 1 : 0) +
+    (!isSongMuseum && !isClassicalMuseum && filters.mediaType ? 1 : 0) +
+    (isClassicalMuseum && filters.era ? 1 : 0) +
     (filters.needsContextOnly ? 1 : 0);
+
+  // Museum switching & CRUD
+  const handleSwitchMuseum = (id: string) => {
+    setActiveMuseumId(id);
+    setSwitcherOpen(false);
+    setSelectedEntryId(null);
+    setFilters(DEFAULT_FILTERS);
+    setActiveTab('exhibition');
+  };
+
+  const handleSaveMuseum = (museum: MuseumConfig, isNew: boolean) => {
+    const next = isNew
+      ? [...museums, museum]
+      : museums.map((m) => (m.id === museum.id ? museum : m));
+    setMuseums(next);
+    if (isNew) {
+      setActiveMuseumId(museum.id);
+      setActiveTab('exhibition');
+      setFilters(DEFAULT_FILTERS);
+      setSelectedEntryId(null);
+    }
+    showToast(isNew ? `Created "${museum.name}"` : `Updated "${museum.name}"`);
+    if (syncStatusRef.current === 'cloud') {
+      void saveRemoteMuseums(next).then((res) => {
+        if (res.status !== 'unavailable') handleApiWriteResult(res, 'save museums');
+      });
+    }
+  };
+
+  const handleDeleteMuseum = (museumId: string) => {
+    if (museums.length <= 1 || museumId === DEFAULT_MUSEUM_ID) return;
+    const target = museums.find((m) => m.id === museumId);
+    const nextMuseums = museums.filter((m) => m.id !== museumId);
+    const nextEntries = entries.filter((e) => getEntryMuseumId(e) !== museumId);
+    setMuseums(nextMuseums);
+    setEntries(nextEntries);
+    if (activeMuseumId === museumId) {
+      setActiveMuseumId(nextMuseums[0]?.id ?? DEFAULT_MUSEUM_ID);
+      setSelectedEntryId(null);
+      setFilters(DEFAULT_FILTERS);
+      setActiveTab('exhibition');
+    }
+    if (target) showToast(`Deleted "${target.name}"`);
+    if (syncStatusRef.current === 'cloud') {
+      void saveRemoteMuseums(nextMuseums).then((res) => {
+        if (res.status !== 'unavailable') handleApiWriteResult(res, 'delete museum');
+      });
+      void replaceRemoteEntries(nextEntries).then((res) =>
+        handleApiWriteResult(res, 'remove museum tracks'),
+      );
+    }
+  };
 
   // Mutations
   const handleSaveEntry = (entry: OstEntry, isNew: boolean) => {
@@ -425,8 +599,28 @@ export default function App() {
     }
   };
 
-  const handleReplaceAllEntries = (next: OstEntry[]) => {
+  const handleQuickAddEntry = (entry: OstEntry) => {
+    setEntries((prev) => [entry, ...prev]);
+    showToast(`Added "${entry.title}" (${entry.catalogNumber})`);
+    if (syncStatusRef.current === 'cloud') {
+      void saveRemoteEntry(entry).then((res) => handleApiWriteResult(res, 'add track'));
+    }
+  };
+
+  const handleReplaceAllEntries = (next: OstEntry[], backupMuseums?: MuseumConfig[]) => {
     setEntries(next);
+    if (backupMuseums && backupMuseums.length > 0) {
+      const cleanMuseums = ensureDefaultMuseum(backupMuseums);
+      setMuseums(cleanMuseums);
+      if (!cleanMuseums.some((m) => m.id === activeMuseumId)) {
+        setActiveMuseumId(cleanMuseums[0].id);
+      }
+      if (syncStatusRef.current === 'cloud') {
+        void saveRemoteMuseums(cleanMuseums).then((res) => {
+          if (res.status !== 'unavailable') handleApiWriteResult(res, 'restore museums');
+        });
+      }
+    }
     showToast(`Loaded ${next.length} exhibits from backup`);
     if (syncStatusRef.current === 'cloud') {
       void replaceRemoteEntries(next).then((res) => handleApiWriteResult(res, 'restore backup'));
@@ -478,8 +672,8 @@ export default function App() {
       )
     ) {
       const seedIds = new Set(SEED_ENTRIES.map((s) => s.id));
-      const custom = entries.filter((e) => !seedIds.has(e.id));
-      const next = [...custom, ...SEED_ENTRIES];
+      const others = entries.filter((e) => !seedIds.has(e.id));
+      const next = [...others, ...SEED_ENTRIES];
       setEntries(next);
       showToast('Starter museum exhibits restored');
       if (syncStatusRef.current === 'cloud') {
@@ -492,11 +686,13 @@ export default function App() {
 
   const handleClearAll = () => {
     setMenuOpen(false);
-    if (window.confirm('Clear every exhibit from your Museum of OST? Consider exporting JSON first.')) {
-      setEntries([]);
-      showToast('Museum cleared');
+    const label = museums.length > 1 ? `from "${activeMuseum.name}"` : 'from your museum';
+    if (window.confirm(`Clear every track ${label}? Consider exporting JSON first.`)) {
+      const remaining = entries.filter((e) => getEntryMuseumId(e) !== activeMuseum.id);
+      setEntries(remaining);
+      showToast(`Cleared "${activeMuseum.name}"`);
       if (syncStatusRef.current === 'cloud') {
-        void replaceRemoteEntries([]).then((res) => handleApiWriteResult(res, 'clear archive'));
+        void replaceRemoteEntries(remaining).then((res) => handleApiWriteResult(res, 'clear archive'));
       }
     }
   };
@@ -515,11 +711,12 @@ export default function App() {
 
   const handlePushLocalToCloud = async () => {
     setMenuOpen(false);
-    if (!window.confirm(`Upload all ${entries.length} local exhibits to MongoDB? This replaces the remote archive.`)) {
+    if (!window.confirm(`Upload all ${entries.length} local exhibits and ${museums.length} museum(s) to MongoDB? This replaces the remote archive.`)) {
       return;
     }
     const res = await replaceRemoteEntries(entries);
     if (res.status === 'ok') {
+      await saveRemoteMuseums(museums);
       setSyncStatus('cloud');
       showToast(`Synced ${entries.length} exhibits to MongoDB.`);
     } else {
@@ -534,20 +731,91 @@ export default function App() {
       {/* Top Bar */}
       <header className="topbar">
         <div className="topbar-inner">
-          <button
-            type="button"
-            className="brand"
-            onClick={() => {
-              setActiveTab('exhibition');
-              resetFilters();
-            }}
-          >
-            <div className="brand-mark">M</div>
-            <div>
-              <div className="brand-title">Museum of OST</div>
-              <div className="brand-subtitle">Film Score Archive</div>
-            </div>
-          </button>
+          <div className="museum-switcher" ref={switcherRef}>
+            <button
+              type="button"
+              className="brand brand-switcher-btn"
+              onClick={() => setSwitcherOpen((o) => !o)}
+              aria-expanded={switcherOpen}
+              aria-haspopup="menu"
+              title="Switch or add a museum"
+            >
+              <div className="brand-mark">{getMuseumMonogram(activeMuseum)}</div>
+              <div className="brand-text">
+                <div className="brand-title-row">
+                  <span className="brand-title">{activeMuseum.name}</span>
+                  <ChevronsUpDown size={14} className="brand-chevron" />
+                </div>
+                <div className="brand-subtitle">{activeMuseum.subtitle}</div>
+              </div>
+            </button>
+
+            {switcherOpen && (
+              <div className="switcher-popover" role="menu" aria-label="Switch museum">
+                <div className="switcher-label">Your Museums</div>
+                <div className="switcher-list">
+                  {museums.map((m) => {
+                    const isActive = m.id === activeMuseum.id;
+                    const count = museumCounts[m.id] ?? 0;
+                    return (
+                      <div key={m.id} className={`switcher-row ${isActive ? 'active' : ''}`}>
+                        <button
+                          type="button"
+                          className="switcher-item"
+                          onClick={() => handleSwitchMuseum(m.id)}
+                          role="menuitem"
+                        >
+                          <div className="switcher-mark">{getMuseumMonogram(m)}</div>
+                          <div className="switcher-meta">
+                            <div className="switcher-name">
+                              <span>{m.name}</span>
+                              {isActive && <Check size={13} style={{ color: 'var(--gold-bright)', flexShrink: 0 }} />}
+                            </div>
+                            <div className="switcher-sub">
+                              <span className="switcher-kind-pill">
+                                {m.kind === 'ost'
+                                  ? 'OST'
+                                  : m.kind === 'classical'
+                                    ? 'Classical'
+                                    : 'Lyrical'}
+                              </span>
+                              <span>
+                                {count} {count === 1 ? 'track' : 'tracks'}
+                              </span>
+                            </div>
+                          </div>
+                        </button>
+                        <button
+                          type="button"
+                          className="switcher-edit-btn"
+                          title={`Edit ${m.name}`}
+                          aria-label={`Edit ${m.name}`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setSwitcherOpen(false);
+                            setManagingMuseum(m);
+                          }}
+                        >
+                          <Edit3 size={13} />
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+                <div className="menu-divider" />
+                <button
+                  type="button"
+                  className="menu-item switcher-add-btn"
+                  onClick={() => {
+                    setSwitcherOpen(false);
+                    setManagingMuseum('new');
+                  }}
+                >
+                  <Plus size={15} /> New Genre Museum
+                </button>
+              </div>
+            )}
+          </div>
 
           <nav className="nav-tabs" aria-label="Museum wings">
             <button
@@ -562,7 +830,7 @@ export default function App() {
               className={`nav-tab ${activeTab === 'composers' ? 'active' : ''}`}
               onClick={() => setActiveTab('composers')}
             >
-              <UserRound size={14} /> Composers
+              <UserRound size={14} /> {isSongMuseum ? 'Artists' : 'Composers'}
             </button>
             <button
               type="button"
@@ -589,7 +857,8 @@ export default function App() {
               className="btn btn-primary btn-sm"
               onClick={() => setEditingEntry('new')}
             >
-              <Plus size={14} /> Add OST
+              <Plus size={14} />{' '}
+              {isClassicalMuseum ? 'Add Work' : isSongMuseum ? 'Add Song' : 'Add OST'}
             </button>
 
             <div className="menu-wrapper" ref={menuRef}>
@@ -652,9 +921,30 @@ export default function App() {
                     type="button"
                     className="menu-item"
                     onClick={() => {
-                      exportEntriesToJson(entries);
                       setMenuOpen(false);
-                      showToast('Exported museum JSON backup');
+                      setManagingMuseum('new');
+                    }}
+                  >
+                    <Plus size={15} /> New Genre Museum
+                  </button>
+                  <button
+                    type="button"
+                    className="menu-item"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      setManagingMuseum(activeMuseum);
+                    }}
+                  >
+                    <Edit3 size={15} /> Edit This Museum
+                  </button>
+                  <div className="menu-divider" />
+                  <button
+                    type="button"
+                    className="menu-item"
+                    onClick={() => {
+                      exportEntriesToJson(entries, museums, activeMuseum.id);
+                      setMenuOpen(false);
+                      showToast('Exported all museums JSON backup');
                     }}
                   >
                     <FileJson size={15} /> Export JSON Backup
@@ -663,9 +953,9 @@ export default function App() {
                     type="button"
                     className="menu-item"
                     onClick={() => {
-                      exportEntriesToCsv(entries);
+                      exportEntriesToCsv(museumEntries, activeMuseum);
                       setMenuOpen(false);
-                      showToast('Exported museum CSV spreadsheet');
+                      showToast(`Exported ${activeMuseum.name} CSV`);
                     }}
                   >
                     <FileSpreadsheet size={15} /> Export CSV Catalog
@@ -681,11 +971,13 @@ export default function App() {
                     <Download size={15} /> Restore / Import File
                   </button>
                   <div className="menu-divider" />
-                  <button type="button" className="menu-item" onClick={handleRestoreSamples}>
-                    <RotateCcw size={15} /> Restore Starter Exhibits
-                  </button>
+                  {activeMuseum.id === DEFAULT_MUSEUM_ID && (
+                    <button type="button" className="menu-item" onClick={handleRestoreSamples}>
+                      <RotateCcw size={15} /> Restore Starter Exhibits
+                    </button>
+                  )}
                   <button type="button" className="menu-item danger" onClick={handleClearAll}>
-                    <Trash2 size={15} /> Clear Archive
+                    <Trash2 size={15} /> Clear This Museum
                   </button>
                 </div>
               )}
@@ -716,13 +1008,24 @@ export default function App() {
                 </div>
                 <h1 className="hero-title">{spotlightEntry.title}</h1>
                 <p className="hero-film">
-                  {spotlightEntry.sourceTitle}
+                  {isClassicalMuseum
+                    ? spotlightEntry.majorWork || (spotlightEntry.era ? `${spotlightEntry.era} Era` : '')
+                    : isSongMuseum
+                      ? spotlightEntry.album || spotlightEntry.sourceTitle
+                      : spotlightEntry.sourceTitle}
                   {spotlightEntry.year ? ` (${spotlightEntry.year})` : ''}
                 </p>
                 <p className="hero-excerpt">
-                  {spotlightEntry.sceneContext ||
-                    spotlightEntry.soundDescription ||
-                    spotlightEntry.makingOfContext ||
+                  {(isClassicalMuseum
+                    ? spotlightEntry.soundDescription || spotlightEntry.makingOfContext
+                    : isSongMuseum
+                      ? spotlightEntry.songMeaning ||
+                        spotlightEntry.lyrics ||
+                        spotlightEntry.soundDescription ||
+                        spotlightEntry.makingOfContext
+                      : spotlightEntry.sceneContext ||
+                        spotlightEntry.soundDescription ||
+                        spotlightEntry.makingOfContext) ||
                     'Open this track to listen on Spotify and read its notes.'}
                 </p>
                 <div className="hero-meta-row">
@@ -754,19 +1057,24 @@ export default function App() {
                 <select
                   className="select-control hero-spotlight-select"
                   value={spotlightEntry.id}
-                  onChange={(e) => setSpotlightId(e.target.value)}
+                  onChange={(e) => setActiveSpotlightId(e.target.value)}
                   aria-label="Choose spotlight track"
-                  title="Choose which OST is in Spotlight"
+                  title="Choose which track is in Spotlight"
                 >
-                  {entries.map((entry) => (
-                    <option key={entry.id} value={entry.id}>
-                      {entry.sourceTitle
-                        ? `${entry.title} (${entry.sourceTitle})`
-                        : entry.title}
-                    </option>
-                  ))}
+                  {museumEntries.map((entry) => {
+                    const sub = isClassicalMuseum
+                      ? entry.majorWork || entry.era || ''
+                      : isSongMuseum
+                        ? entry.album || entry.sourceTitle
+                        : entry.sourceTitle;
+                    return (
+                      <option key={entry.id} value={entry.id}>
+                        {sub ? `${entry.title} (${sub})` : entry.title}
+                      </option>
+                    );
+                  })}
                 </select>
-                {entries.length > 1 && (
+                {museumEntries.length > 1 && (
                   <button
                     type="button"
                     className="btn"
@@ -787,7 +1095,13 @@ export default function App() {
               >
                 <ArtworkPoster
                   artworkUrl={spotlightEntry.artworkUrl}
-                  sourceTitle={spotlightEntry.sourceTitle}
+                  sourceTitle={
+                    isClassicalMuseum
+                      ? spotlightEntry.majorWork || spotlightEntry.era || ''
+                      : isSongMuseum
+                        ? spotlightEntry.album || spotlightEntry.sourceTitle
+                        : spotlightEntry.sourceTitle
+                  }
                   title={spotlightEntry.title}
                   accentHue={spotlightEntry.accentHue}
                 />
@@ -802,8 +1116,11 @@ export default function App() {
             <div>
               <h2>Annotation Queue</h2>
               <p>
-                Imported Spotify tracks missing scene context, making-of notes, moods, or
-                instruments.
+                {isClassicalMuseum
+                  ? 'Imported tracks missing era, history notes, moods, or instruments.'
+                  : isSongMuseum
+                    ? 'Imported Spotify tracks missing song meaning, lyrics, moods, or genres.'
+                    : 'Imported Spotify tracks missing scene context, making-of notes, moods, or instruments.'}
               </p>
             </div>
             <button type="button" className="btn btn-spotify btn-sm" onClick={() => setImportOpen(true)}>
@@ -812,10 +1129,11 @@ export default function App() {
           </div>
         )}
 
-        {/* Composers Wing */}
+        {/* Composers / Artists Wing */}
         {activeTab === 'composers' ? (
           <ComposersView
-            entries={entries}
+            entries={museumEntries}
+            museumKind={activeMuseum.kind}
             onOpen={(entry) => setSelectedEntryId(entry.id)}
             onDelete={handleDeleteEntry}
             onFilterComposer={(composer) => {
@@ -832,7 +1150,13 @@ export default function App() {
                   <Search size={15} />
                   <input
                     className="search-input"
-                    placeholder="Search title, film, composer, scene context, instrument, mood..."
+                    placeholder={
+                      isClassicalMuseum
+                        ? 'Search piece, major work, composer, era, key, instrument...'
+                        : isSongMuseum
+                          ? 'Search title, album, artist, meaning, lyrics, genre, mood...'
+                          : 'Search title, film, composer, scene context, instrument, mood...'
+                    }
                     value={filters.search}
                     onChange={(e) => setFilters((prev) => ({ ...prev, search: e.target.value }))}
                   />
@@ -856,7 +1180,7 @@ export default function App() {
                   }
                   aria-label="Sort by"
                 >
-                  {Object.entries(SORT_LABELS).map(([key, label]) => (
+                  {Object.entries(sortLabels).map(([key, label]) => (
                     <option key={key} value={key}>
                       Sort: {label}
                     </option>
@@ -1004,7 +1328,7 @@ export default function App() {
                       value={filters.composer}
                       onChange={(e) => setFilters((p) => ({ ...p, composer: e.target.value }))}
                     >
-                      <option value="">All Composers</option>
+                      <option value="">{isSongMuseum ? 'All Artists' : 'All Composers'}</option>
                       {facets.composers.map((c) => (
                         <option key={c} value={c}>
                           {c}
@@ -1012,20 +1336,37 @@ export default function App() {
                       ))}
                     </select>
 
-                    <select
-                      className="select-control"
-                      value={filters.mediaType}
-                      onChange={(e) =>
-                        setFilters((p) => ({ ...p, mediaType: e.target.value as MediaType | '' }))
-                      }
-                    >
-                      <option value="">All Media Types</option>
-                      <option value="Film">Film</option>
-                      <option value="Series">Series</option>
-                      <option value="Anime">Anime</option>
-                      <option value="Game">Game</option>
-                      <option value="Other">Other</option>
-                    </select>
+                    {isClassicalMuseum && (
+                      <select
+                        className="select-control"
+                        value={filters.era}
+                        onChange={(e) => setFilters((p) => ({ ...p, era: e.target.value }))}
+                      >
+                        <option value="">All Eras</option>
+                        {facets.eras.map((eraName) => (
+                          <option key={eraName} value={eraName}>
+                            {eraName}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+
+                    {!isSongMuseum && !isClassicalMuseum && (
+                      <select
+                        className="select-control"
+                        value={filters.mediaType}
+                        onChange={(e) =>
+                          setFilters((p) => ({ ...p, mediaType: e.target.value as MediaType | '' }))
+                        }
+                      >
+                        <option value="">All Media Types</option>
+                        <option value="Film">Film</option>
+                        <option value="Series">Series</option>
+                        <option value="Anime">Anime</option>
+                        <option value="Game">Game</option>
+                        <option value="Other">Other</option>
+                      </select>
+                    )}
 
                     <label
                       style={{
@@ -1045,7 +1386,11 @@ export default function App() {
                         }
                         style={{ accentColor: 'var(--gold)' }}
                       />
-                      Needs context notes only
+                      {isClassicalMuseum
+                        ? 'Needs era / notes only'
+                        : isSongMuseum
+                          ? 'Needs meaning / lyrics only'
+                          : 'Needs context notes only'}
                     </label>
                   </div>
                 </div>
@@ -1056,7 +1401,7 @@ export default function App() {
                   <span>Active:</span>
                   {filters.composer && (
                     <span className="active-pill">
-                      Composer: {filters.composer}
+                      {isSongMuseum ? 'Artist' : 'Composer'}: {filters.composer}
                       <button
                         type="button"
                         onClick={() => setFilters((p) => ({ ...p, composer: '' }))}
@@ -1065,7 +1410,18 @@ export default function App() {
                       </button>
                     </span>
                   )}
-                  {filters.mediaType && (
+                  {isClassicalMuseum && filters.era && (
+                    <span className="active-pill">
+                      Era: {filters.era}
+                      <button
+                        type="button"
+                        onClick={() => setFilters((p) => ({ ...p, era: '' }))}
+                      >
+                        <X size={11} />
+                      </button>
+                    </span>
+                  )}
+                  {!isSongMuseum && !isClassicalMuseum && filters.mediaType && (
                     <span className="active-pill">
                       {filters.mediaType}
                       <button
@@ -1132,20 +1488,38 @@ export default function App() {
             <div className="results-bar">
               <div className="results-count">
                 Showing <strong>{filteredEntries.length}</strong> of{' '}
-                <strong>{activeTab === 'unannotated' ? unannotatedEntries.length : entries.length}</strong>{' '}
-                {filteredEntries.length === 1 ? 'exhibit' : 'exhibits'}
-                {activeTab === 'exhibition' && entries.length > 0 && (
+                <strong>
+                  {activeTab === 'unannotated' ? unannotatedEntries.length : museumEntries.length}
+                </strong>{' '}
+                {filteredEntries.length === 1
+                  ? isClassicalMuseum
+                    ? 'work'
+                    : isSongMuseum
+                      ? 'song'
+                      : 'exhibit'
+                  : isClassicalMuseum
+                    ? 'works'
+                    : isSongMuseum
+                      ? 'songs'
+                      : 'exhibits'}
+                {activeTab === 'exhibition' && museumEntries.length > 0 && (
                   <>
                     {' · '}
                     {facets.composers.length}{' '}
-                    {facets.composers.length === 1 ? 'composer' : 'composers'}
+                    {isSongMuseum
+                      ? facets.composers.length === 1
+                        ? 'artist'
+                        : 'artists'
+                      : facets.composers.length === 1
+                        ? 'composer'
+                        : 'composers'}
                     {facets.totalDurationMs > 0 &&
                       ` · ${Math.round(facets.totalDurationMs / 60000)} min`}
                   </>
                 )}
               </div>
               <div style={{ fontFamily: 'var(--font-mono)', fontSize: '0.68rem' }}>
-                SORTED BY {SORT_LABELS[filters.sortBy].toUpperCase()} ({filters.sortDir.toUpperCase()})
+                SORTED BY {sortLabels[filters.sortBy].toUpperCase()} ({filters.sortDir.toUpperCase()})
               </div>
             </div>
 
@@ -1155,12 +1529,24 @@ export default function App() {
                 <h3>
                   {activeTab === 'unannotated' && unannotatedEntries.length === 0
                     ? 'No tracks need notes'
-                    : 'No soundtracks match this view'}
+                    : museumEntries.length === 0
+                      ? `Welcome to ${activeMuseum.name}`
+                      : `No ${isClassicalMuseum ? 'works' : isSongMuseum ? 'songs' : 'soundtracks'} match this view`}
                 </h3>
                 <p>
                   {activeTab === 'unannotated' && unannotatedEntries.length === 0
-                    ? 'All archived tracks have scene context, making-of notes, moods, and instruments.'
-                    : 'Try clearing a filter, broadening your search, or importing a new track from Spotify.'}
+                    ? isClassicalMuseum
+                      ? 'All archived works have an era, notes, moods, and instruments.'
+                      : isSongMuseum
+                        ? 'All archived songs have meaning, lyrics, moods, and genres.'
+                        : 'All archived tracks have scene context, making-of notes, moods, and instruments.'
+                    : museumEntries.length === 0
+                      ? isClassicalMuseum
+                        ? 'Add your first classical piece with its era, key signature, and optional major work or sheet music.'
+                        : isSongMuseum
+                          ? 'Add your first song with its meaning and lyrics, or import a Spotify playlist.'
+                          : 'Add your first exhibit or import a Spotify playlist to start this museum.'
+                      : 'Try clearing a filter, broadening your search, or importing a new track from Spotify.'}
                 </p>
                 <div style={{ display: 'flex', justifyContent: 'center', gap: '0.65rem', flexWrap: 'wrap' }}>
                   {(activeFilterCount > 0 || filters.search) && (
@@ -1172,7 +1558,8 @@ export default function App() {
                     <Disc3 size={14} /> Import Spotify Playlist
                   </button>
                   <button type="button" className="btn btn-primary" onClick={() => setEditingEntry('new')}>
-                    <Plus size={14} /> Add Exhibit
+                    <Plus size={14} />{' '}
+                    {isClassicalMuseum ? 'Add Work' : isSongMuseum ? 'Add Song' : 'Add Exhibit'}
                   </button>
                 </div>
               </div>
@@ -1182,6 +1569,7 @@ export default function App() {
                   <ExhibitCard
                     key={entry.id}
                     entry={entry}
+                    museumKind={activeMuseum.kind}
                     onOpen={(e) => setSelectedEntryId(e.id)}
                     onEdit={(e) => setEditingEntry(e)}
                     onDelete={handleDeleteEntry}
@@ -1192,6 +1580,7 @@ export default function App() {
             ) : (
               <ArchiveIndexTable
                 entries={filteredEntries}
+                museumKind={activeMuseum.kind}
                 sortBy={filters.sortBy}
                 sortDir={filters.sortDir}
                 onSort={handleTableSort}
@@ -1205,14 +1594,15 @@ export default function App() {
 
       <footer className="site-footer">
         {syncStatus === 'cloud'
-          ? 'Museum of OST · Synced with MongoDB'
-          : 'Museum of OST · Stored locally in this browser'}
+          ? `${activeMuseum.name} · Synced with MongoDB`
+          : `${activeMuseum.name} · Stored locally in this browser`}
       </footer>
 
       {/* Detail Modal */}
       {selectedEntry && (
         <ExhibitDetailModal
           entry={selectedEntry}
+          museumKind={activeMuseum.kind}
           isSpotlight={spotlightEntry?.id === selectedEntry.id}
           onSetSpotlight={handleSetSpotlight}
           onClose={() => setSelectedEntryId(null)}
@@ -1239,22 +1629,52 @@ export default function App() {
       {editingEntry !== null && (
         <ExhibitEditorModal
           existingEntry={editingEntry === 'new' ? null : editingEntry}
-          allEntries={entries}
+          allEntries={museumEntries}
+          museum={activeMuseum}
+          spotifyAuth={spotifyAuth}
+          onUpdateSpotifyAuth={setSpotifyAuth}
+          onOpenSpotifyConnect={() => {
+            setEditingEntry(null);
+            setImportInitialTab('spotify-api');
+            setImportOpen(true);
+          }}
           onClose={() => setEditingEntry(null)}
           onSave={handleSaveEntry}
           onDelete={handleDeleteEntry}
         />
       )}
 
+      {/* Museum Manager Modal */}
+      {managingMuseum !== 'closed' && (
+        <MuseumManagerModal
+          existingMuseum={managingMuseum === 'new' ? null : managingMuseum}
+          trackCount={
+            !managingMuseum || managingMuseum === 'new'
+              ? 0
+              : museumCounts[managingMuseum.id] ?? 0
+          }
+          canDelete={museums.length > 1}
+          onClose={() => setManagingMuseum('closed')}
+          onSave={handleSaveMuseum}
+          onDelete={handleDeleteMuseum}
+        />
+      )}
+
       {/* Spotify Import Hub */}
       {importOpen && (
         <ImportModal
-          existingEntries={entries}
+          museum={activeMuseum}
+          existingEntries={museumEntries}
           spotifyAuth={spotifyAuth}
+          initialTab={importInitialTab}
           onUpdateSpotifyAuth={setSpotifyAuth}
           onImportEntries={handleImportEntries}
+          onQuickAddEntry={handleQuickAddEntry}
           onReplaceAllEntries={handleReplaceAllEntries}
-          onClose={() => setImportOpen(false)}
+          onClose={() => {
+            setImportOpen(false);
+            setImportInitialTab(undefined);
+          }}
         />
       )}
 

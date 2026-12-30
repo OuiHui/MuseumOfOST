@@ -1,14 +1,16 @@
 import crypto from 'node:crypto';
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { MongoClient, type Collection, type Db } from 'mongodb';
-import type { MediaType, OstEntry } from '../../src/types/ost';
+import type { MediaType, MuseumConfig, MuseumKind, OstEntry } from '../../src/types/ost';
 
 const DEFAULT_DB_NAME = 'museum_of_ost';
 const ALLOWED_MEDIA_TYPES = new Set<MediaType>(['Film', 'Series', 'Anime', 'Game', 'Other']);
+const ALLOWED_MUSEUM_KINDS = new Set<MuseumKind>(['ost', 'classical', 'song']);
 
 interface MetaDocument {
   _id: string;
-  initialized: boolean;
+  initialized?: boolean;
+  museums?: MuseumConfig[];
   updatedAt: string;
 }
 
@@ -100,6 +102,46 @@ function asNullableNumber(value: unknown): number | null {
   return null;
 }
 
+export function sanitizeMuseum(input: unknown): MuseumConfig | null {
+  if (!input || typeof input !== 'object') return null;
+  const raw = input as Record<string, unknown>;
+  const id = asString(raw.id).trim();
+  const name = asString(raw.name).trim();
+  if (!id || !name) return null;
+
+  const kindCandidate = asString(raw.kind) as MuseumKind;
+  const kind: MuseumKind = ALLOWED_MUSEUM_KINDS.has(kindCandidate) ? kindCandidate : 'song';
+  const now = new Date().toISOString();
+
+  return {
+    id,
+    name,
+    subtitle: asString(raw.subtitle).trim(),
+    catalogPrefix: (asString(raw.catalogPrefix).trim().toUpperCase().replace(/[^A-Z0-9]/g, '') || 'MUS').slice(0, 6),
+    kind,
+    accentHue: typeof raw.accentHue === 'number' && Number.isFinite(raw.accentHue) ? raw.accentHue : 38,
+    defaultGenres: asStringArray(raw.defaultGenres),
+    createdAt: asString(raw.createdAt) || now,
+  };
+}
+
+export async function getStoredMuseums(): Promise<MuseumConfig[] | null> {
+  const meta = await getMetaCollection();
+  const doc = await meta.findOne({ _id: 'museums' });
+  if (!doc || !Array.isArray(doc.museums)) return null;
+  const clean = doc.museums.map(sanitizeMuseum).filter((m): m is MuseumConfig => m !== null);
+  return clean.length > 0 ? clean : null;
+}
+
+export async function saveStoredMuseums(museums: MuseumConfig[]): Promise<void> {
+  const meta = await getMetaCollection();
+  await meta.updateOne(
+    { _id: 'museums' },
+    { $set: { museums, updatedAt: new Date().toISOString() } },
+    { upsert: true },
+  );
+}
+
 export function sanitizeEntry(input: unknown): OstEntry | null {
   if (!input || typeof input !== 'object') return null;
   const raw = input as Record<string, unknown>;
@@ -113,6 +155,7 @@ export function sanitizeEntry(input: unknown): OstEntry | null {
 
   return {
     id,
+    museumId: asString(raw.museumId).trim() || 'ost',
     catalogNumber: asString(raw.catalogNumber),
     title,
     sourceTitle: asString(raw.sourceTitle),
@@ -126,6 +169,10 @@ export function sanitizeEntry(input: unknown): OstEntry | null {
     spotifyUrl: asString(raw.spotifyUrl),
     sceneContext: asString(raw.sceneContext),
     sceneTimestamp: asString(raw.sceneTimestamp),
+    songMeaning: asString(raw.songMeaning),
+    lyrics: asString(raw.lyrics),
+    era: asString(raw.era),
+    majorWork: asString(raw.majorWork),
     makingOfContext: asString(raw.makingOfContext),
     soundDescription: asString(raw.soundDescription),
     sheetMusicUrl: asString(raw.sheetMusicUrl),

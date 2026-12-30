@@ -1,64 +1,89 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   Check,
   Copy,
   Disc3,
+  ExternalLink,
   FileJson,
   FileSpreadsheet,
   Link2,
   Loader2,
   LogOut,
   Music,
+  Plus,
+  Search,
   Upload,
   X,
 } from 'lucide-react';
 import {
+  CLASSICAL_GENRE_SUGGESTIONS,
   GENRE_SUGGESTIONS,
   INSTRUMENT_SUGGESTIONS,
   MOOD_SUGGESTIONS,
+  SONG_GENRE_SUGGESTIONS,
 } from '../data/seedData';
 import type {
   ImportedTrackDraft,
   MediaType,
+  MuseumConfig,
   OstEntry,
   SpotifyAuthConfig,
   SpotifyPlaylistSummary,
+  SpotifyTrackSearchResult,
 } from '../types/ost';
 import { draftsToEntries, parseSpotifyCsvToDrafts } from '../utils/csv';
 import {
   beginSpotifyPkceLogin,
+  buildSpotifySearchUrl,
   extractSpotifyTrackId,
   fetchPlaylistTracks,
   fetchTrackOEmbed,
   fetchUserPlaylists,
   formatDuration,
   getRedirectUri,
-  refreshSpotifyToken,
+  getValidSpotifyToken,
+  guessSourceTitleFromAlbum,
+  searchSpotifyTracks,
 } from '../utils/spotify';
 import { TagInput } from './TagInput';
 
+export type ImportTab = 'search' | 'spotify-api' | 'links' | 'csv-json';
+
 interface ImportModalProps {
+  museum: MuseumConfig;
   existingEntries: OstEntry[];
   spotifyAuth: SpotifyAuthConfig | null;
+  initialTab?: ImportTab;
   onUpdateSpotifyAuth: (auth: SpotifyAuthConfig | null) => void;
   onImportEntries: (entries: OstEntry[], sourceLabel: string) => void;
-  onReplaceAllEntries: (entries: OstEntry[]) => void;
+  onQuickAddEntry?: (entry: OstEntry) => void;
+  onReplaceAllEntries: (entries: OstEntry[], museums?: MuseumConfig[]) => void;
   onClose: () => void;
 }
 
-type ImportTab = 'spotify-api' | 'links' | 'csv-json';
-
 export const ImportModal: React.FC<ImportModalProps> = ({
+  museum,
   existingEntries,
   spotifyAuth,
+  initialTab,
   onUpdateSpotifyAuth,
   onImportEntries,
+  onQuickAddEntry,
   onReplaceAllEntries,
   onClose,
 }) => {
-  const [tab, setTab] = useState<ImportTab>('spotify-api');
+  const isSong = museum.kind === 'song';
+  const isClassical = museum.kind === 'classical';
+  const [tab, setTab] = useState<ImportTab>(
+    initialTab ?? (spotifyAuth?.accessToken ? 'search' : 'spotify-api'),
+  );
   const [clientId, setClientId] = useState(spotifyAuth?.clientId ?? '');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchResults, setSearchResults] = useState<SpotifyTrackSearchResult[]>([]);
+  const [searching, setSearching] = useState(false);
+  const [quickAddedIds, setQuickAddedIds] = useState<Set<string>>(() => new Set());
+  const searchAbortRef = useRef<AbortController | null>(null);
   const [playlistUrl, setPlaylistUrl] = useState('');
   const [playlists, setPlaylists] = useState<SpotifyPlaylistSummary[]>([]);
   const [loading, setLoading] = useState(false);
@@ -78,9 +103,13 @@ export const ImportModal: React.FC<ImportModalProps> = ({
   const [activePlaylistName, setActivePlaylistName] = useState('');
 
   // Optional batch curation defaults applied to imported tracks
-  const [defaultMediaType, setDefaultMediaType] = useState<MediaType>('Film');
+  const [defaultMediaType, setDefaultMediaType] = useState<MediaType>(
+    isSong || isClassical ? 'Other' : 'Film',
+  );
   const [defaultMoods, setDefaultMoods] = useState<string[]>([]);
-  const [defaultGenres, setDefaultGenres] = useState<string[]>([]);
+  const [defaultGenres, setDefaultGenres] = useState<string[]>(
+    museum.defaultGenres ? [...museum.defaultGenres] : [],
+  );
   const [defaultInstruments, setDefaultInstruments] = useState<string[]>([]);
 
   const redirectUri = getRedirectUri();
@@ -100,15 +129,164 @@ export const ImportModal: React.FC<ImportModalProps> = ({
   );
 
   const ensureValidToken = async (): Promise<string> => {
+    return getValidSpotifyToken(spotifyAuth, onUpdateSpotifyAuth);
+  };
+
+  const trackToDraft = (track: SpotifyTrackSearchResult, isDuplicate: boolean): ImportedTrackDraft => ({
+    tempId: `search-${track.id}`,
+    title: track.title,
+    composer: track.composer,
+    album: track.album,
+    sourceTitle: isSong || isClassical ? '' : guessSourceTitleFromAlbum(track.album),
+    year: track.year,
+    durationMs: track.durationMs,
+    artworkUrl: track.artworkUrl,
+    spotifyTrackId: track.id,
+    spotifyUrl: track.spotifyUrl,
+    playlistSource: 'Spotify Search',
+    isDuplicate,
+    selected: true,
+  });
+
+  const handleRunTrackSearch = async (rawQuery?: string) => {
+    const q = (rawQuery ?? searchQuery).trim();
+    if (!q) {
+      setSearchResults([]);
+      return;
+    }
+
+    // Allow pasting a direct Spotify track link in the search tab too
+    const pastedTrackId = extractSpotifyTrackId(q);
+    if (pastedTrackId) {
+      setError('');
+      setInfo('');
+      setSearching(true);
+      try {
+        const meta = await fetchTrackOEmbed(pastedTrackId);
+        if (!meta) {
+          setError('Could not retrieve details for that Spotify track link.');
+          return;
+        }
+        setSearchResults([
+          {
+            id: meta.trackId,
+            title: meta.title,
+            composer: meta.authorName,
+            album: '',
+            year: null,
+            durationMs: null,
+            artworkUrl: meta.thumbnailUrl,
+            spotifyUrl: meta.canonicalUrl,
+          },
+        ]);
+      } catch {
+        setError('Spotify lookup failed for that link.');
+      } finally {
+        setSearching(false);
+      }
+      return;
+    }
+
     if (!spotifyAuth?.accessToken) {
-      throw new Error('Please connect your Spotify account first.');
+      return;
     }
-    if (Date.now() < spotifyAuth.expiresAt - 60_000) {
-      return spotifyAuth.accessToken;
+
+    searchAbortRef.current?.abort();
+    const controller = new AbortController();
+    searchAbortRef.current = controller;
+
+    setError('');
+    setInfo('');
+    setSearching(true);
+    try {
+      const token = await ensureValidToken();
+      const results = await searchSpotifyTracks(token, q, {
+        limit: 10,
+        signal: controller.signal,
+      });
+      if (!controller.signal.aborted) {
+        setSearchResults(results);
+        if (results.length === 0) {
+          setInfo(`No Spotify tracks found for "${q}".`);
+        }
+      }
+    } catch (err) {
+      if (controller.signal.aborted) return;
+      setSearchResults([]);
+      setError(err instanceof Error ? err.message : 'Spotify search failed.');
+    } finally {
+      if (!controller.signal.aborted) {
+        setSearching(false);
+      }
     }
-    const refreshed = await refreshSpotifyToken(spotifyAuth);
-    onUpdateSpotifyAuth(refreshed);
-    return refreshed.accessToken;
+  };
+
+  useEffect(() => {
+    if (tab !== 'search') return;
+    const q = searchQuery.trim();
+    if (!q) {
+      searchAbortRef.current?.abort();
+      setSearchResults([]);
+      setSearching(false);
+      return;
+    }
+    const isLink = Boolean(extractSpotifyTrackId(q));
+    if (!isLink && (!spotifyAuth?.accessToken || q.length < 2)) {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      void handleRunTrackSearch(q);
+    }, isLink ? 80 : 320);
+
+    return () => {
+      window.clearTimeout(timer);
+      searchAbortRef.current?.abort();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchQuery, tab, spotifyAuth?.accessToken]);
+
+  useEffect(() => {
+    return () => {
+      searchAbortRef.current?.abort();
+    };
+  }, []);
+
+  const handleToggleQueuedTrack = (track: SpotifyTrackSearchResult) => {
+    const tempId = `search-${track.id}`;
+    setDrafts((prev) => {
+      if (prev.some((d) => d.tempId === tempId)) {
+        return prev.filter((d) => d.tempId !== tempId);
+      }
+      const isDuplicate = existingTrackIds.has(track.id);
+      if (!activePlaylistName) setActivePlaylistName('Spotify Search');
+      return [...prev, trackToDraft(track, isDuplicate)];
+    });
+  };
+
+  const handleQuickAddTrack = (track: SpotifyTrackSearchResult) => {
+    const [created] = draftsToEntries([trackToDraft(track, false)], existingEntries, {
+      museumId: museum.id,
+      catalogPrefix: museum.catalogPrefix,
+      defaultMediaType: isSong || isClassical ? 'Other' : defaultMediaType,
+      defaultMoods,
+      defaultGenres,
+      defaultInstruments,
+    });
+    if (!created) return;
+
+    if (onQuickAddEntry) {
+      onQuickAddEntry(created);
+      setQuickAddedIds((prev) => {
+        const next = new Set(prev);
+        next.add(track.id);
+        return next;
+      });
+      setDrafts((prev) => prev.filter((d) => d.spotifyTrackId !== track.id));
+      setInfo(`Added "${track.title}" to ${museum.name}.`);
+    } else {
+      onImportEntries([created], 'Spotify Search');
+      onClose();
+    }
   };
 
   const handleConnectSpotify = async () => {
@@ -274,15 +452,19 @@ export const ImportModal: React.FC<ImportModalProps> = ({
       try {
         const parsed = JSON.parse(text);
         const list = Array.isArray(parsed) ? parsed : parsed?.entries;
+        const backupMuseums =
+          !Array.isArray(parsed) && Array.isArray(parsed?.museums)
+            ? (parsed.museums as MuseumConfig[])
+            : undefined;
         if (!Array.isArray(list) || list.length === 0) {
-          throw new Error('JSON file does not contain any OST entries.');
+          throw new Error('JSON file does not contain any archived entries.');
         }
         if (
           window.confirm(
-            `Found ${list.length} entries in "${file.name}". Replace your current collection? Click Cancel to merge/abort.`,
+            `Found ${list.length} entries in "${file.name}". Replace your current collection? Click Cancel to abort.`,
           )
         ) {
-          onReplaceAllEntries(list as OstEntry[]);
+          onReplaceAllEntries(list as OstEntry[], backupMuseums);
           onClose();
         }
       } catch (err) {
@@ -315,7 +497,9 @@ export const ImportModal: React.FC<ImportModalProps> = ({
   const handleConfirmImport = () => {
     if (selectedCount === 0) return;
     const created = draftsToEntries(drafts, existingEntries, {
-      defaultMediaType,
+      museumId: museum.id,
+      catalogPrefix: museum.catalogPrefix,
+      defaultMediaType: isSong || isClassical ? 'Other' : defaultMediaType,
       defaultMoods,
       defaultGenres,
       defaultInstruments,
@@ -339,7 +523,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({
           <div>
             <h2 className="modal-title">Import from Spotify &amp; Backups</h2>
             <div className="modal-subtitle">
-              Import playlists from Spotify and add notes later
+              Importing into {museum.name} · add notes later
             </div>
           </div>
           <button type="button" className="btn btn-ghost btn-icon" onClick={onClose} title="Close">
@@ -349,6 +533,17 @@ export const ImportModal: React.FC<ImportModalProps> = ({
 
         <div className="modal-body">
           <div className="import-tabs" role="tablist">
+            <button
+              type="button"
+              className={`import-tab ${tab === 'search' ? 'active' : ''}`}
+              onClick={() => {
+                setTab('search');
+                setError('');
+                setInfo('');
+              }}
+            >
+              <Search size={15} /> Search Songs
+            </button>
             <button
               type="button"
               className={`import-tab ${tab === 'spotify-api' ? 'active' : ''}`}
@@ -383,6 +578,181 @@ export const ImportModal: React.FC<ImportModalProps> = ({
               <FileSpreadsheet size={15} /> Exportify CSV / JSON
             </button>
           </div>
+
+          {/* TAB 0: SEARCH SPOTIFY SONGS */}
+          {tab === 'search' && (
+            <div>
+              {!isConnected ? (
+                <div className="setup-box">
+                  <div style={{ fontSize: '0.88rem', fontWeight: 600, color: 'var(--ivory)' }}>
+                    Connect Spotify once to search songs live inside the app
+                  </div>
+                  <p style={{ margin: '0.4rem 0 0.85rem', fontSize: '0.81rem', color: 'var(--stone)' }}>
+                    You can also paste a single Spotify track link below to look it up immediately
+                    without connecting.
+                  </p>
+                  <div style={{ display: 'flex', gap: '0.55rem', flexWrap: 'wrap' }}>
+                    <button
+                      type="button"
+                      className="btn btn-spotify btn-sm"
+                      onClick={() => setTab('spotify-api')}
+                    >
+                      <Disc3 size={14} /> Connect Spotify (PKCE)
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      onClick={() => setTab('links')}
+                    >
+                      <Link2 size={14} /> Paste Track Links
+                    </button>
+                  </div>
+                </div>
+              ) : null}
+
+              <div style={{ display: 'flex', gap: '0.55rem', flexWrap: 'wrap' }}>
+                <div className="spotify-input-wrap" style={{ flex: '1 1 300px' }}>
+                  <Search size={14} className="spotify-input-icon" />
+                  <input
+                    className="form-input spotify-search-input"
+                    autoFocus
+                    placeholder={
+                      isConnected
+                        ? 'Search Spotify by song title, artist, or album — or paste a track link...'
+                        : 'Paste a Spotify track link, or type a song name to search on Spotify...'
+                    }
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        if (isConnected || extractSpotifyTrackId(searchQuery)) {
+                          void handleRunTrackSearch();
+                        } else if (searchQuery.trim()) {
+                          window.open(
+                            buildSpotifySearchUrl(searchQuery.trim(), ''),
+                            '_blank',
+                            'noopener,noreferrer',
+                          );
+                        }
+                      }
+                    }}
+                  />
+                  {searchQuery && (
+                    <button
+                      type="button"
+                      className="search-clear"
+                      aria-label="Clear search"
+                      onClick={() => {
+                        setSearchQuery('');
+                        setSearchResults([]);
+                      }}
+                    >
+                      <X size={13} />
+                    </button>
+                  )}
+                </div>
+
+                {isConnected || extractSpotifyTrackId(searchQuery) ? (
+                  <button
+                    type="button"
+                    className="btn btn-spotify btn-sm"
+                    onClick={() => void handleRunTrackSearch()}
+                    disabled={searching || !searchQuery.trim()}
+                  >
+                    {searching ? <Loader2 size={14} className="spin" /> : <Search size={14} />}
+                    Search
+                  </button>
+                ) : (
+                  <a
+                    href={buildSpotifySearchUrl(searchQuery.trim(), '')}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="btn btn-spotify btn-sm"
+                    style={{ textDecoration: 'none' }}
+                  >
+                    <ExternalLink size={14} /> Open Spotify Search
+                  </a>
+                )}
+              </div>
+
+              {searching && (
+                <div className="spotify-search-status" style={{ marginTop: '0.65rem' }}>
+                  <Loader2 size={13} className="spin" /> Searching Spotify...
+                </div>
+              )}
+
+              {searchResults.length > 0 && (
+                <div className="spotify-search-results import-search-results">
+                  {searchResults.map((track) => {
+                    const isExisting =
+                      existingTrackIds.has(track.id) || quickAddedIds.has(track.id);
+                    const isQueued = drafts.some((d) => d.tempId === `search-${track.id}`);
+                    return (
+                      <div
+                        key={track.id}
+                        className={`spotify-result-row static ${isExisting ? 'duplicate' : ''}`}
+                      >
+                        <div className="spotify-result-thumb">
+                          {track.artworkUrl ? (
+                            <img src={track.artworkUrl} alt="" />
+                          ) : (
+                            <Music size={16} />
+                          )}
+                        </div>
+                        <div className="spotify-result-meta">
+                          <div className="spotify-result-title">
+                            <span>{track.title}</span>
+                            {isExisting && (
+                              <span className="spotify-dup-pill">
+                                {quickAddedIds.has(track.id) ? 'ADDED' : 'IN MUSEUM'}
+                              </span>
+                            )}
+                          </div>
+                          <div className="spotify-result-sub">
+                            {track.composer || 'Unknown artist'}
+                            {track.album ? ` · ${track.album}` : ''}
+                            {track.year ? ` (${track.year})` : ''}
+                          </div>
+                        </div>
+                        <div className="spotify-result-right">
+                          <span className="spotify-result-dur">
+                            {formatDuration(track.durationMs)}
+                          </span>
+                          <button
+                            type="button"
+                            className={`btn btn-sm ${isQueued ? 'btn-primary' : ''}`}
+                            onClick={() => handleToggleQueuedTrack(track)}
+                            title={isQueued ? 'Remove from import queue' : 'Select for batch import'}
+                          >
+                            {isQueued ? <Check size={12} /> : null}
+                            {isQueued ? 'Queued' : 'Select'}
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-spotify btn-sm"
+                            onClick={() => handleQuickAddTrack(track)}
+                            disabled={quickAddedIds.has(track.id)}
+                            title="Add immediately to this museum"
+                          >
+                            {quickAddedIds.has(track.id) ? (
+                              <>
+                                <Check size={12} /> Added
+                              </>
+                            ) : (
+                              <>
+                                <Plus size={12} /> Add
+                              </>
+                            )}
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
 
           {/* TAB 1: SPOTIFY OAUTH PKCE */}
           {tab === 'spotify-api' && (
@@ -776,20 +1146,22 @@ export const ImportModal: React.FC<ImportModalProps> = ({
                   Optional Batch Tags
                 </div>
                 <div className="form-grid">
-                  <div className="form-field">
-                    <label className="form-label">Default Media Type</label>
-                    <select
-                      className="form-select"
-                      value={defaultMediaType}
-                      onChange={(e) => setDefaultMediaType(e.target.value as MediaType)}
-                    >
-                      <option value="Film">Film</option>
-                      <option value="Series">Series</option>
-                      <option value="Anime">Anime</option>
-                      <option value="Game">Game</option>
-                      <option value="Other">Other</option>
-                    </select>
-                  </div>
+                  {!isSong && !isClassical && (
+                    <div className="form-field">
+                      <label className="form-label">Default Media Type</label>
+                      <select
+                        className="form-select"
+                        value={defaultMediaType}
+                        onChange={(e) => setDefaultMediaType(e.target.value as MediaType)}
+                      >
+                        <option value="Film">Film</option>
+                        <option value="Series">Series</option>
+                        <option value="Anime">Anime</option>
+                        <option value="Game">Game</option>
+                        <option value="Other">Other</option>
+                      </select>
+                    </div>
+                  )}
                   <div className="form-field">
                     <label className="form-label">Moods</label>
                     <TagInput
@@ -805,7 +1177,12 @@ export const ImportModal: React.FC<ImportModalProps> = ({
                     <TagInput
                       values={defaultGenres}
                       onChange={setDefaultGenres}
-                      suggestions={GENRE_SUGGESTIONS.slice(0, 6)}
+                      suggestions={(isClassical
+                        ? CLASSICAL_GENRE_SUGGESTIONS
+                        : isSong
+                          ? SONG_GENRE_SUGGESTIONS
+                          : GENRE_SUGGESTIONS
+                      ).slice(0, 6)}
                       placeholder="Add shared genre..."
                       variant="genre"
                     />

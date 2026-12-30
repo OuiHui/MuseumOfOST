@@ -1,16 +1,39 @@
-import React, { useMemo, useState } from 'react';
-import { Loader2, RefreshCw, Trash2, X } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Disc3,
+  ExternalLink,
+  Loader2,
+  Music,
+  RefreshCw,
+  Search,
+  Trash2,
+  X,
+} from 'lucide-react';
+import {
+  CLASSICAL_ERAS,
+  CLASSICAL_GENRE_SUGGESTIONS,
   GENRE_SUGGESTIONS,
   INSTRUMENT_SUGGESTIONS,
   MOOD_SUGGESTIONS,
+  SONG_GENRE_SUGGESTIONS,
 } from '../data/seedData';
-import type { MediaType, OstEntry } from '../types/ost';
+import type {
+  MediaType,
+  MuseumConfig,
+  OstEntry,
+  SpotifyAuthConfig,
+  SpotifyTrackSearchResult,
+} from '../types/ost';
 import { hashToWarmHue } from '../utils/csv';
 import {
   buildSpotifyEmbedUrl,
+  buildSpotifySearchUrl,
   extractSpotifyTrackId,
   fetchTrackOEmbed,
+  formatDuration,
+  getValidSpotifyToken,
+  guessSourceTitleFromAlbum,
+  searchSpotifyTracks,
 } from '../utils/spotify';
 import { createEntryId, generateNextCatalogNumber } from '../utils/storage';
 import { TagInput } from './TagInput';
@@ -18,6 +41,10 @@ import { TagInput } from './TagInput';
 interface ExhibitEditorModalProps {
   existingEntry: OstEntry | null;
   allEntries: OstEntry[];
+  museum: MuseumConfig;
+  spotifyAuth?: SpotifyAuthConfig | null;
+  onUpdateSpotifyAuth?: (auth: SpotifyAuthConfig | null) => void;
+  onOpenSpotifyConnect?: () => void;
   onClose: () => void;
   onSave: (entry: OstEntry, isNew: boolean) => void;
   onDelete?: (id: string) => void;
@@ -28,11 +55,17 @@ const MEDIA_TYPES: MediaType[] = ['Film', 'Series', 'Anime', 'Game', 'Other'];
 export const ExhibitEditorModal: React.FC<ExhibitEditorModalProps> = ({
   existingEntry,
   allEntries,
+  museum,
+  spotifyAuth,
+  onUpdateSpotifyAuth,
+  onOpenSpotifyConnect,
   onClose,
   onSave,
   onDelete,
 }) => {
   const isNew = !existingEntry;
+  const isSong = museum.kind === 'song';
+  const isClassical = museum.kind === 'classical';
 
   const [title, setTitle] = useState(existingEntry?.title ?? '');
   const [sourceTitle, setSourceTitle] = useState(existingEntry?.sourceTitle ?? '');
@@ -53,28 +86,66 @@ export const ExhibitEditorModal: React.FC<ExhibitEditorModalProps> = ({
   const [playlistSource, setPlaylistSource] = useState(existingEntry?.playlistSource ?? '');
   const [sceneTimestamp, setSceneTimestamp] = useState(existingEntry?.sceneTimestamp ?? '');
   const [sceneContext, setSceneContext] = useState(existingEntry?.sceneContext ?? '');
+  const [songMeaning, setSongMeaning] = useState(existingEntry?.songMeaning ?? '');
+  const [lyrics, setLyrics] = useState(existingEntry?.lyrics ?? '');
+  const [era, setEra] = useState(existingEntry?.era ?? '');
+  const [majorWork, setMajorWork] = useState(existingEntry?.majorWork ?? '');
   const [makingOfContext, setMakingOfContext] = useState(existingEntry?.makingOfContext ?? '');
   const [soundDescription, setSoundDescription] = useState(existingEntry?.soundDescription ?? '');
   const [sheetMusicUrl, setSheetMusicUrl] = useState(existingEntry?.sheetMusicUrl ?? '');
   const [sheetMusicNote, setSheetMusicNote] = useState(existingEntry?.sheetMusicNote ?? '');
   const [moods, setMoods] = useState<string[]>(existingEntry?.moods ?? []);
-  const [genres, setGenres] = useState<string[]>(existingEntry?.genres ?? []);
+  const [genres, setGenres] = useState<string[]>(
+    existingEntry?.genres ?? (museum.defaultGenres ? [...museum.defaultGenres] : []),
+  );
   const [instruments, setInstruments] = useState<string[]>(existingEntry?.instruments ?? []);
 
   const [fetchingOEmbed, setFetchingOEmbed] = useState(false);
+  const [searchingSpotify, setSearchingSpotify] = useState(false);
+  const [searchResults, setSearchResults] = useState<SpotifyTrackSearchResult[]>([]);
+  const [searchError, setSearchError] = useState('');
   const [lookupMessage, setLookupMessage] = useState('');
   const [formError, setFormError] = useState('');
 
   const parsedTrackId = extractSpotifyTrackId(spotifyInput);
+  const isSpotifyConnected = Boolean(spotifyAuth?.accessToken);
+  const lastAutoFetchedIdRef = useRef<string>(
+    extractSpotifyTrackId(existingEntry?.spotifyUrl || existingEntry?.spotifyTrackId || ''),
+  );
+  const searchAbortRef = useRef<AbortController | null>(null);
+  const skipNextSearchRef = useRef(false);
+
+  const existingTrackIds = useMemo(
+    () =>
+      new Set(
+        allEntries
+          .filter((e) => e.id !== existingEntry?.id)
+          .map((e) => e.spotifyTrackId)
+          .filter(Boolean),
+      ),
+    [allEntries, existingEntry?.id],
+  );
 
   const moodPool = useMemo(
     () => Array.from(new Set([...allEntries.flatMap((e) => e.moods), ...MOOD_SUGGESTIONS])),
     [allEntries],
   );
-  const genrePool = useMemo(
-    () => Array.from(new Set([...allEntries.flatMap((e) => e.genres), ...GENRE_SUGGESTIONS])),
-    [allEntries],
-  );
+  const genrePool = useMemo(() => {
+    const primary = isClassical
+      ? CLASSICAL_GENRE_SUGGESTIONS
+      : isSong
+        ? SONG_GENRE_SUGGESTIONS
+        : GENRE_SUGGESTIONS;
+    return Array.from(
+      new Set([
+        ...allEntries.flatMap((e) => e.genres),
+        ...(museum.defaultGenres ?? []),
+        ...primary,
+        ...GENRE_SUGGESTIONS,
+        ...(isSong ? CLASSICAL_GENRE_SUGGESTIONS : SONG_GENRE_SUGGESTIONS),
+      ]),
+    );
+  }, [allEntries, isClassical, isSong, museum.defaultGenres]);
   const instrumentPool = useMemo(
     () =>
       Array.from(
@@ -83,22 +154,29 @@ export const ExhibitEditorModal: React.FC<ExhibitEditorModalProps> = ({
     [allEntries],
   );
 
-  const handleFetchSpotifyMeta = async () => {
+  const handleFetchSpotifyMeta = async (trackIdOverride?: string, forceOverwrite = false) => {
+    const targetId = trackIdOverride ?? parsedTrackId;
     setLookupMessage('');
-    if (!parsedTrackId) {
+    setSearchError('');
+    if (!targetId) {
       setLookupMessage('Paste a valid Spotify track URL or 22-character track ID first.');
       return;
     }
     setFetchingOEmbed(true);
     try {
-      const data = await fetchTrackOEmbed(parsedTrackId);
+      const data = await fetchTrackOEmbed(targetId);
       if (!data) {
         setLookupMessage('Could not retrieve details from Spotify for this track.');
         return;
       }
-      if (!title.trim()) setTitle(data.title);
-      if (!artworkUrl.trim() && data.thumbnailUrl) setArtworkUrl(data.thumbnailUrl);
-      if (!composer.trim() && data.authorName) setComposer(data.authorName);
+      if (forceOverwrite || !title.trim()) setTitle(data.title);
+      if ((forceOverwrite || !artworkUrl.trim()) && data.thumbnailUrl) {
+        setArtworkUrl(data.thumbnailUrl);
+      }
+      if ((forceOverwrite || !composer.trim()) && data.authorName) {
+        setComposer(data.authorName);
+      }
+      lastAutoFetchedIdRef.current = targetId;
       setLookupMessage(`Pulled metadata for "${data.title}" from Spotify.`);
     } catch {
       setLookupMessage('Spotify lookup failed (network or CORS blocked). Track ID is still saved.');
@@ -106,6 +184,125 @@ export const ExhibitEditorModal: React.FC<ExhibitEditorModalProps> = ({
       setFetchingOEmbed(false);
     }
   };
+
+  const runSpotifySearch = async (rawQuery?: string) => {
+    const q = (rawQuery ?? spotifyInput).trim();
+    if (!q || extractSpotifyTrackId(q)) {
+      setSearchResults([]);
+      return;
+    }
+    if (!isSpotifyConnected) return;
+
+    searchAbortRef.current?.abort();
+    const controller = new AbortController();
+    searchAbortRef.current = controller;
+
+    setSearchingSpotify(true);
+    setSearchError('');
+    try {
+      const token = await getValidSpotifyToken(spotifyAuth, onUpdateSpotifyAuth);
+      const results = await searchSpotifyTracks(token, q, {
+        limit: 8,
+        signal: controller.signal,
+      });
+      if (!controller.signal.aborted) {
+        setSearchResults(results);
+        if (results.length === 0) {
+          setSearchError(`No Spotify tracks found for "${q}".`);
+        }
+      }
+    } catch (err) {
+      if (controller.signal.aborted) return;
+      setSearchResults([]);
+      setSearchError(err instanceof Error ? err.message : 'Spotify search failed.');
+    } finally {
+      if (!controller.signal.aborted) {
+        setSearchingSpotify(false);
+      }
+    }
+  };
+
+  // Auto-fetch oEmbed when a new Spotify track link/URI/ID is pasted
+  useEffect(() => {
+    if (!parsedTrackId) return;
+    setSearchResults([]);
+    setSearchError('');
+    if (lastAutoFetchedIdRef.current === parsedTrackId) return;
+    lastAutoFetchedIdRef.current = parsedTrackId;
+    void handleFetchSpotifyMeta(parsedTrackId, false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [parsedTrackId]);
+
+  // Debounced live Spotify search when connected and typing a non-URL query
+  useEffect(() => {
+    if (skipNextSearchRef.current) {
+      skipNextSearchRef.current = false;
+      return;
+    }
+    const q = spotifyInput.trim();
+    if (!isSpotifyConnected || !q || q.length < 2 || parsedTrackId) {
+      if (!q || parsedTrackId) {
+        searchAbortRef.current?.abort();
+        setSearchResults([]);
+        setSearchError('');
+        setSearchingSpotify(false);
+      }
+      return;
+    }
+
+    const timer = window.setTimeout(() => {
+      void runSpotifySearch(q);
+    }, 320);
+
+    return () => {
+      window.clearTimeout(timer);
+      searchAbortRef.current?.abort();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [spotifyInput, isSpotifyConnected, parsedTrackId]);
+
+  useEffect(() => {
+    return () => {
+      searchAbortRef.current?.abort();
+    };
+  }, []);
+
+  const handleSelectSearchResult = (track: SpotifyTrackSearchResult) => {
+    skipNextSearchRef.current = true;
+    lastAutoFetchedIdRef.current = track.id;
+    setSpotifyInput(track.spotifyUrl);
+    setTitle(track.title);
+    setComposer(track.composer);
+    if (!isClassical) {
+      setAlbum(track.album);
+    }
+    if (!isSong && !isClassical && (!sourceTitle.trim() || isNew)) {
+      setSourceTitle(guessSourceTitleFromAlbum(track.album));
+    }
+    if (track.year) {
+      setYear(String(track.year));
+    }
+    if (track.durationMs) {
+      const totalSec = Math.round(track.durationMs / 1000);
+      setDurationStr(`${Math.floor(totalSec / 60)}:${String(totalSec % 60).padStart(2, '0')}`);
+    }
+    if (track.artworkUrl) {
+      setArtworkUrl(track.artworkUrl);
+    }
+    setSearchResults([]);
+    setSearchError('');
+    setLookupMessage(
+      `Filled "${track.title}"${track.composer ? ` by ${track.composer}` : ''} from Spotify.`,
+    );
+  };
+
+  const externalSpotifySearchUrl = useMemo(() => {
+    const trimmed = spotifyInput.trim();
+    if (trimmed && !parsedTrackId) {
+      return buildSpotifySearchUrl(trimmed, '');
+    }
+    return buildSpotifySearchUrl(title.trim(), composer.trim());
+  }, [spotifyInput, parsedTrackId, title, composer]);
 
   const parseDurationMs = (raw: string): number | null => {
     const clean = raw.trim();
@@ -133,9 +330,16 @@ export const ExhibitEditorModal: React.FC<ExhibitEditorModalProps> = ({
 
     const entry: OstEntry = {
       id: existingEntry?.id ?? createEntryId(),
-      catalogNumber: existingEntry?.catalogNumber ?? generateNextCatalogNumber(allEntries),
+      museumId: existingEntry?.museumId ?? museum.id,
+      catalogNumber:
+        existingEntry?.catalogNumber ??
+        generateNextCatalogNumber(allEntries, museum.catalogPrefix),
       title: title.trim(),
-      sourceTitle: sourceTitle.trim(),
+      sourceTitle: isClassical
+        ? majorWork.trim() || album.trim()
+        : isSong
+          ? sourceTitle.trim() || album.trim()
+          : sourceTitle.trim(),
       year: parsedYear && Number.isFinite(parsedYear) ? parsedYear : null,
       composer: composer.trim(),
       album: album.trim(),
@@ -148,6 +352,10 @@ export const ExhibitEditorModal: React.FC<ExhibitEditorModalProps> = ({
         : spotifyInput.trim(),
       sceneContext: sceneContext.trim(),
       sceneTimestamp: sceneTimestamp.trim(),
+      songMeaning: songMeaning.trim(),
+      lyrics: lyrics.trim(),
+      era: era.trim(),
+      majorWork: majorWork.trim(),
       makingOfContext: makingOfContext.trim(),
       soundDescription: soundDescription.trim(),
       sheetMusicUrl: sheetMusicUrl.trim(),
@@ -156,7 +364,7 @@ export const ExhibitEditorModal: React.FC<ExhibitEditorModalProps> = ({
       genres,
       instruments,
       keySignature: keySignature.trim(),
-      mediaType,
+      mediaType: isSong || isClassical ? existingEntry?.mediaType ?? 'Other' : mediaType,
       playlistSource: playlistSource.trim(),
       createdAt: existingEntry?.createdAt ?? now,
       updatedAt: now,
@@ -175,9 +383,17 @@ export const ExhibitEditorModal: React.FC<ExhibitEditorModalProps> = ({
       >
         <div className="modal-header">
           <div>
-            <h2 className="modal-title">{isNew ? 'Add New Track' : `Edit ${existingEntry.catalogNumber}`}</h2>
+            <h2 className="modal-title">
+              {isNew
+                ? isClassical
+                  ? 'Add Classical Work'
+                  : isSong
+                    ? 'Add New Song'
+                    : 'Add New Track'
+                : `Edit ${existingEntry.catalogNumber}`}
+            </h2>
             <div className="modal-subtitle">
-              {isNew ? 'Add a soundtrack to the archive' : existingEntry.title}
+              {isNew ? `Add to ${museum.name}` : existingEntry.title}
             </div>
           </div>
           <button type="button" className="btn btn-ghost btn-icon" onClick={onClose} title="Close">
@@ -187,37 +403,183 @@ export const ExhibitEditorModal: React.FC<ExhibitEditorModalProps> = ({
 
         <div className="modal-body">
           <div className="form-grid">
-            {/* Spotify Link Auto-fill */}
+            {/* Spotify Search & Link Auto-fill */}
             <div className="form-field full">
               <label className="form-label" htmlFor="ost-spotify-link">
-                <span>Spotify Track Link or URI</span>
+                <span>
+                  {isSpotifyConnected
+                    ? 'Search Spotify or Paste Track Link'
+                    : 'Spotify Track Link or Search'}
+                </span>
                 <span style={{ color: 'var(--muted)', fontSize: '0.64rem' }}>
-                  {parsedTrackId ? `Detected ID: ${parsedTrackId}` : 'Optional'}
+                  {parsedTrackId
+                    ? `Detected ID: ${parsedTrackId}`
+                    : isSpotifyConnected
+                      ? 'Live Spotify search active'
+                      : 'Auto-fills on paste'}
                 </span>
               </label>
               <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
-                <input
-                  id="ost-spotify-link"
-                  className="form-input"
-                  style={{ flex: '1 1 280px' }}
-                  placeholder="https://open.spotify.com/track/..."
-                  value={spotifyInput}
-                  onChange={(e) => setSpotifyInput(e.target.value)}
-                />
-                <button
-                  type="button"
-                  className="btn btn-spotify btn-sm"
-                  onClick={handleFetchSpotifyMeta}
-                  disabled={!parsedTrackId || fetchingOEmbed}
-                >
-                  {fetchingOEmbed ? (
-                    <Loader2 size={13} className="spin" />
+                <div className="spotify-input-wrap" style={{ flex: '1 1 280px' }}>
+                  {isSpotifyConnected && !parsedTrackId ? (
+                    <Search size={14} className="spotify-input-icon" />
                   ) : (
-                    <RefreshCw size={13} />
+                    <Disc3 size={14} className="spotify-input-icon spotify" />
                   )}
-                  Fetch Metadata
-                </button>
+                  <input
+                    id="ost-spotify-link"
+                    className="form-input spotify-search-input"
+                    placeholder={
+                      isSpotifyConnected
+                        ? 'Search a song, artist, or film — or paste a Spotify link...'
+                        : 'Paste a Spotify track link, or type a song name to search...'
+                    }
+                    value={spotifyInput}
+                    onChange={(e) => setSpotifyInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && !parsedTrackId) {
+                        e.preventDefault();
+                        if (isSpotifyConnected) {
+                          void runSpotifySearch();
+                        } else if (spotifyInput.trim()) {
+                          window.open(externalSpotifySearchUrl, '_blank', 'noopener,noreferrer');
+                        }
+                      }
+                    }}
+                  />
+                  {spotifyInput && (
+                    <button
+                      type="button"
+                      className="search-clear"
+                      aria-label="Clear Spotify field"
+                      onClick={() => {
+                        setSpotifyInput('');
+                        setSearchResults([]);
+                        setSearchError('');
+                        setLookupMessage('');
+                        lastAutoFetchedIdRef.current = '';
+                      }}
+                    >
+                      <X size={13} />
+                    </button>
+                  )}
+                </div>
+
+                {parsedTrackId ? (
+                  <button
+                    type="button"
+                    className="btn btn-spotify btn-sm"
+                    onClick={() => void handleFetchSpotifyMeta(parsedTrackId, false)}
+                    disabled={fetchingOEmbed}
+                  >
+                    {fetchingOEmbed ? (
+                      <Loader2 size={13} className="spin" />
+                    ) : (
+                      <RefreshCw size={13} />
+                    )}
+                    Fetch Metadata
+                  </button>
+                ) : isSpotifyConnected ? (
+                  <button
+                    type="button"
+                    className="btn btn-spotify btn-sm"
+                    onClick={() => void runSpotifySearch()}
+                    disabled={searchingSpotify || !spotifyInput.trim()}
+                  >
+                    {searchingSpotify ? (
+                      <Loader2 size={13} className="spin" />
+                    ) : (
+                      <Search size={13} />
+                    )}
+                    Search
+                  </button>
+                ) : (
+                  <a
+                    href={externalSpotifySearchUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="btn btn-spotify btn-sm"
+                    style={{ textDecoration: 'none' }}
+                  >
+                    <ExternalLink size={13} />
+                    Search on Spotify
+                  </a>
+                )}
               </div>
+
+              {!isSpotifyConnected && !parsedTrackId && (
+                <div className="spotify-connect-hint">
+                  <span>
+                    Paste a copied Spotify track link above to auto-fill title, artist, and cover art
+                    instantly.
+                  </span>
+                  {onOpenSpotifyConnect && (
+                    <button
+                      type="button"
+                      className="spotify-inline-link"
+                      onClick={onOpenSpotifyConnect}
+                    >
+                      Connect Spotify for in-app search
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {searchingSpotify && (
+                <div className="spotify-search-status">
+                  <Loader2 size={13} className="spin" /> Searching Spotify...
+                </div>
+              )}
+
+              {searchError && !searchingSpotify && (
+                <span className="form-hint" style={{ color: '#f3a197' }}>
+                  {searchError}
+                </span>
+              )}
+
+              {searchResults.length > 0 && (
+                <div className="spotify-search-results" role="listbox" aria-label="Spotify search results">
+                  {searchResults.map((track) => {
+                    const alreadyInMuseum = existingTrackIds.has(track.id);
+                    return (
+                      <button
+                        key={track.id}
+                        type="button"
+                        className={`spotify-result-row ${alreadyInMuseum ? 'duplicate' : ''}`}
+                        onClick={() => handleSelectSearchResult(track)}
+                      >
+                        <div className="spotify-result-thumb">
+                          {track.artworkUrl ? (
+                            <img src={track.artworkUrl} alt="" />
+                          ) : (
+                            <Music size={16} />
+                          )}
+                        </div>
+                        <div className="spotify-result-meta">
+                          <div className="spotify-result-title">
+                            <span>{track.title}</span>
+                            {alreadyInMuseum && (
+                              <span className="spotify-dup-pill">IN MUSEUM</span>
+                            )}
+                          </div>
+                          <div className="spotify-result-sub">
+                            {track.composer || 'Unknown artist'}
+                            {track.album ? ` · ${track.album}` : ''}
+                            {track.year ? ` (${track.year})` : ''}
+                          </div>
+                        </div>
+                        <div className="spotify-result-right">
+                          <span className="spotify-result-dur">
+                            {formatDuration(track.durationMs)}
+                          </span>
+                          <span className="spotify-result-action">Use</span>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
               {lookupMessage && <span className="form-hint">{lookupMessage}</span>}
               {parsedTrackId && (
                 <div style={{ marginTop: '0.5rem' }}>
@@ -235,94 +597,156 @@ export const ExhibitEditorModal: React.FC<ExhibitEditorModalProps> = ({
               )}
             </div>
 
-            <div className="form-section-title">Track &amp; Film</div>
+            <div className="form-section-title">
+              {isClassical ? 'Work & Composer' : isSong ? 'Track & Album' : 'Track & Film'}
+            </div>
 
             <div className="form-field">
               <label className="form-label" htmlFor="ost-title">
-                Track Title *
+                {isClassical ? 'Piece / Movement Title *' : 'Track Title *'}
               </label>
               <input
                 id="ost-title"
                 className="form-input"
                 required
-                placeholder="e.g. Time"
+                placeholder={
+                  isClassical
+                    ? 'e.g. Nocturne in E-flat major, Op. 9 No. 2'
+                    : isSong
+                      ? 'e.g. Weird Fishes / Arpeggi'
+                      : 'e.g. Time'
+                }
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
               />
             </div>
 
-            <div className="form-field">
-              <label className="form-label" htmlFor="ost-source">
-                Movie / Series / Game
-              </label>
-              <input
-                id="ost-source"
-                className="form-input"
-                placeholder="e.g. Inception"
-                value={sourceTitle}
-                onChange={(e) => setSourceTitle(e.target.value)}
-              />
-            </div>
+            {isClassical && (
+              <div className="form-field">
+                <label className="form-label" htmlFor="ost-major-work">
+                  <span>Major Work</span>
+                  <span style={{ color: 'var(--muted)', fontSize: '0.64rem' }}>Optional</span>
+                </label>
+                <input
+                  id="ost-major-work"
+                  className="form-input"
+                  placeholder="e.g. Symphony No. 9, Op. 125 or The Four Seasons"
+                  value={majorWork}
+                  onChange={(e) => setMajorWork(e.target.value)}
+                />
+              </div>
+            )}
+
+            {!isSong && !isClassical && (
+              <div className="form-field">
+                <label className="form-label" htmlFor="ost-source">
+                  Movie / Series / Game
+                </label>
+                <input
+                  id="ost-source"
+                  className="form-input"
+                  placeholder="e.g. Inception"
+                  value={sourceTitle}
+                  onChange={(e) => setSourceTitle(e.target.value)}
+                />
+              </div>
+            )}
 
             <div className="form-field">
               <label className="form-label" htmlFor="ost-composer">
-                Composer(s)
+                {isSong ? 'Artist(s)' : 'Composer(s)'}
               </label>
               <input
                 id="ost-composer"
                 className="form-input"
-                placeholder="e.g. Hans Zimmer"
+                placeholder={
+                  isClassical
+                    ? 'e.g. Frédéric Chopin'
+                    : isSong
+                      ? 'e.g. Radiohead'
+                      : 'e.g. Hans Zimmer'
+                }
                 value={composer}
                 onChange={(e) => setComposer(e.target.value)}
               />
             </div>
 
-            <div className="form-field">
-              <label className="form-label" htmlFor="ost-album">
-                Soundtrack Album
-              </label>
-              <input
-                id="ost-album"
-                className="form-input"
-                placeholder="e.g. Inception (Original Motion Picture Soundtrack)"
-                value={album}
-                onChange={(e) => setAlbum(e.target.value)}
-              />
-            </div>
+            {isClassical ? (
+              <div className="form-field">
+                <label className="form-label" htmlFor="ost-era">
+                  Era of Classical Music
+                </label>
+                <select
+                  id="ost-era"
+                  className="form-select"
+                  value={era}
+                  onChange={(e) => setEra(e.target.value)}
+                >
+                  <option value="">Select era...</option>
+                  {CLASSICAL_ERAS.map((eName) => (
+                    <option key={eName} value={eName}>
+                      {eName}
+                    </option>
+                  ))}
+                  {era && !(CLASSICAL_ERAS as readonly string[]).includes(era) && (
+                    <option value={era}>{era}</option>
+                  )}
+                </select>
+              </div>
+            ) : (
+              <div className="form-field">
+                <label className="form-label" htmlFor="ost-album">
+                  {isSong ? 'Album / EP / Single' : 'Soundtrack Album'}
+                </label>
+                <input
+                  id="ost-album"
+                  className="form-input"
+                  placeholder={
+                    isSong
+                      ? 'e.g. In Rainbows'
+                      : 'e.g. Inception (Original Motion Picture Soundtrack)'
+                  }
+                  value={album}
+                  onChange={(e) => setAlbum(e.target.value)}
+                />
+              </div>
+            )}
 
             <div className="form-field">
               <label className="form-label" htmlFor="ost-year">
-                Release Year
+                {isClassical ? 'Year Composed' : 'Release Year'}
               </label>
               <input
                 id="ost-year"
                 type="number"
                 className="form-input"
-                placeholder="2010"
-                min="1900"
+                placeholder={isClassical ? '1831' : isSong ? '2007' : '2010'}
+                min={isClassical ? '500' : '1900'}
                 max="2100"
                 value={year}
                 onChange={(e) => setYear(e.target.value)}
               />
             </div>
 
-            <div className="form-field">
-              <label className="form-label" htmlFor="ost-media">
-                Media Type
-              </label>
-              <select
-                id="ost-media"
-                className="form-select"
-                value={mediaType}
-                onChange={(e) => setMediaType(e.target.value as MediaType)}
-              >
-                {MEDIA_TYPES.map((mt) => (
-                  <option key={mt} value={mt}>
-                    {mt}
-                  </option>
-                ))}
-              </select>
-            </div>
+            {!isSong && !isClassical && (
+              <div className="form-field">
+                <label className="form-label" htmlFor="ost-media">
+                  Media Type
+                </label>
+                <select
+                  id="ost-media"
+                  className="form-select"
+                  value={mediaType}
+                  onChange={(e) => setMediaType(e.target.value as MediaType)}
+                >
+                  {MEDIA_TYPES.map((mt) => (
+                    <option key={mt} value={mt}>
+                      {mt}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
 
             <div className="form-field">
               <label className="form-label" htmlFor="ost-duration">
@@ -352,7 +776,7 @@ export const ExhibitEditorModal: React.FC<ExhibitEditorModalProps> = ({
 
             <div className="form-field">
               <label className="form-label" htmlFor="ost-artwork">
-                Cover Art / Film Still URL
+                {isSong ? 'Album Art / Photo URL' : 'Cover Art / Film Still URL'}
               </label>
               <input
                 id="ost-artwork"
@@ -370,39 +794,77 @@ export const ExhibitEditorModal: React.FC<ExhibitEditorModalProps> = ({
               <input
                 id="ost-playlist"
                 className="form-input"
-                placeholder="e.g. Late Night Film Scores"
+                placeholder={isSong ? 'e.g. Late Night Favorites' : 'e.g. Late Night Film Scores'}
                 value={playlistSource}
                 onChange={(e) => setPlaylistSource(e.target.value)}
               />
             </div>
 
-            <div className="form-section-title">Context &amp; Notes</div>
-
-            <div className="form-field">
-              <label className="form-label" htmlFor="ost-timestamp">
-                Scene Timestamp / Act
-              </label>
-              <input
-                id="ost-timestamp"
-                className="form-input"
-                placeholder="e.g. 02:21:00 or Final Act"
-                value={sceneTimestamp}
-                onChange={(e) => setSceneTimestamp(e.target.value)}
-              />
+            <div className="form-section-title">
+              {isClassical
+                ? 'Notes & History'
+                : isSong
+                  ? 'Meaning, Lyrics & Notes'
+                  : 'Context & Notes'}
             </div>
 
-            <div className="form-field full">
-              <label className="form-label" htmlFor="ost-scene">
-                Scene Context
-              </label>
-              <textarea
-                id="ost-scene"
-                className="form-textarea"
-                placeholder="What happens in the scene when this track plays?"
-                value={sceneContext}
-                onChange={(e) => setSceneContext(e.target.value)}
-              />
-            </div>
+            {isSong ? (
+              <>
+                <div className="form-field full">
+                  <label className="form-label" htmlFor="ost-meaning">
+                    Meaning of the Song
+                  </label>
+                  <textarea
+                    id="ost-meaning"
+                    className="form-textarea"
+                    placeholder="What is the song about? Themes, story, or personal meaning."
+                    value={songMeaning}
+                    onChange={(e) => setSongMeaning(e.target.value)}
+                  />
+                </div>
+
+                <div className="form-field full">
+                  <label className="form-label" htmlFor="ost-lyrics">
+                    Lyrics
+                  </label>
+                  <textarea
+                    id="ost-lyrics"
+                    className="form-textarea lyrics-textarea"
+                    placeholder="Paste full lyrics or favorite verses..."
+                    value={lyrics}
+                    onChange={(e) => setLyrics(e.target.value)}
+                  />
+                </div>
+              </>
+            ) : !isClassical ? (
+              <>
+                <div className="form-field">
+                  <label className="form-label" htmlFor="ost-timestamp">
+                    Scene Timestamp / Act
+                  </label>
+                  <input
+                    id="ost-timestamp"
+                    className="form-input"
+                    placeholder="e.g. 02:21:00 or Final Act"
+                    value={sceneTimestamp}
+                    onChange={(e) => setSceneTimestamp(e.target.value)}
+                  />
+                </div>
+
+                <div className="form-field full">
+                  <label className="form-label" htmlFor="ost-scene">
+                    Scene Context
+                  </label>
+                  <textarea
+                    id="ost-scene"
+                    className="form-textarea"
+                    placeholder="What happens in the scene when this track plays?"
+                    value={sceneContext}
+                    onChange={(e) => setSceneContext(e.target.value)}
+                  />
+                </div>
+              </>
+            ) : null}
 
             <div className="form-field full">
               <label className="form-label" htmlFor="ost-making">

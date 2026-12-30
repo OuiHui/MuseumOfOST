@@ -1,4 +1,75 @@
-import type { OstEntry } from '../types/ost';
+import type { MuseumConfig, OstEntry } from '../types/ost';
+
+export const DEFAULT_MUSEUM_ID = 'ost';
+
+export const DEFAULT_MUSEUM: MuseumConfig = {
+  id: DEFAULT_MUSEUM_ID,
+  name: 'Museum of OST',
+  subtitle: 'Film Score Archive',
+  catalogPrefix: 'OST',
+  kind: 'ost',
+  accentHue: 38,
+  createdAt: '2026-12-01T00:00:00.000Z',
+};
+
+export const CLASSICAL_ERAS = [
+  'Medieval',
+  'Renaissance',
+  'Baroque',
+  'Classical',
+  'Romantic',
+  'Impressionist',
+  'Modern / 20th Century',
+  'Contemporary',
+] as const;
+
+export const CLASSICAL_GENRE_SUGGESTIONS = [
+  'Symphony',
+  'Concerto',
+  'Sonata',
+  'Nocturne',
+  'Prelude',
+  'Fugue',
+  'Waltz',
+  'Chamber',
+  'String Quartet',
+  'Solo Piano',
+  'Opera',
+  'Choral',
+  'Etude',
+  'Suite',
+  'Ballet',
+  'Ballade',
+  'Mass',
+  'Requiem',
+];
+
+export const SONG_GENRE_SUGGESTIONS = [
+  'Rock',
+  'Indie',
+  'Alternative',
+  'Pop',
+  'Hip-Hop',
+  'R&B',
+  'Soul',
+  'Jazz',
+  'Blues',
+  'Folk',
+  'Country',
+  'Electronic',
+  'Synth-Pop',
+  'Shoegaze',
+  'Dream Pop',
+  'Post-Rock',
+  'Punk',
+  'Metal',
+  'Funk',
+  'Bossa Nova',
+  'Classical',
+  'Lo-Fi',
+  'Ambient',
+  'Psychedelic',
+];
 
 export const MOOD_SUGGESTIONS = [
   'Melancholic',

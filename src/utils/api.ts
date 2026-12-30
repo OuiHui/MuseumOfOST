@@ -1,4 +1,4 @@
-import type { OstEntry } from '../types/ost';
+import type { MuseumConfig, OstEntry } from '../types/ost';
 
 const ADMIN_TOKEN_KEY = 'museum_of_ost_admin_token_v1';
 
@@ -139,5 +139,20 @@ export async function replaceRemoteEntries(
   return requestJson('/api/entries', {
     method: 'PUT',
     body: JSON.stringify({ entries }),
+  });
+}
+
+export async function fetchRemoteMuseums(): Promise<
+  ApiResult<{ museums: MuseumConfig[]; initialized: boolean }>
+> {
+  return requestJson('/api/museums', { method: 'GET' });
+}
+
+export async function saveRemoteMuseums(
+  museums: MuseumConfig[],
+): Promise<ApiResult<{ museums: MuseumConfig[] }>> {
+  return requestJson('/api/museums', {
+    method: 'PUT',
+    body: JSON.stringify({ museums }),
   });
 }

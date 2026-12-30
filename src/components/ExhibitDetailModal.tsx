@@ -9,14 +9,17 @@ import {
   ExternalLink,
   FileMusic,
   Film,
+  Landmark,
+  Lightbulb,
   Music2,
   Pin,
+  Quote,
   ScrollText,
   Trash2,
   User,
   X,
 } from 'lucide-react';
-import type { OstEntry } from '../types/ost';
+import type { MuseumKind, OstEntry } from '../types/ost';
 import {
   buildSpotifyEmbedUrl,
   buildSpotifySearchUrl,
@@ -27,6 +30,7 @@ import { ArtworkPoster } from './ArtworkPoster';
 
 interface ExhibitDetailModalProps {
   entry: OstEntry;
+  museumKind?: MuseumKind;
   isSpotlight: boolean;
   onSetSpotlight: (id: string) => void;
   onClose: () => void;
@@ -39,6 +43,7 @@ interface ExhibitDetailModalProps {
 
 export const ExhibitDetailModal: React.FC<ExhibitDetailModalProps> = ({
   entry,
+  museumKind = 'ost',
   isSpotlight,
   onSetSpotlight,
   onClose,
@@ -48,7 +53,14 @@ export const ExhibitDetailModal: React.FC<ExhibitDetailModalProps> = ({
   onNavigatePrev,
   onNavigateNext,
 }) => {
-  const pct = completenessScore(entry);
+  const isSong = museumKind === 'song';
+  const isClassical = museumKind === 'classical';
+  const pct = completenessScore(entry, museumKind);
+  const subtitleText = isClassical
+    ? (entry.majorWork ?? '').trim() || ''
+    : isSong
+      ? entry.album || entry.sourceTitle || ''
+      : entry.sourceTitle || 'Untitled Feature';
   const spotifyOpenUrl =
     entry.spotifyUrl ||
     (entry.spotifyTrackId
@@ -86,7 +98,12 @@ export const ExhibitDetailModal: React.FC<ExhibitDetailModalProps> = ({
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
             <span className="catalog-badge">{entry.catalogNumber}</span>
             <span className="modal-subtitle" style={{ marginTop: 0 }}>
-              {entry.mediaType} · {pct}% complete
+              {isClassical
+                ? entry.era || 'Classical'
+                : isSong
+                  ? entry.genres[0] || 'Lyrical'
+                  : entry.mediaType}{' '}
+              · {pct}% complete
             </span>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
@@ -132,7 +149,7 @@ export const ExhibitDetailModal: React.FC<ExhibitDetailModalProps> = ({
             <div className="detail-art-box">
               <ArtworkPoster
                 artworkUrl={entry.artworkUrl}
-                sourceTitle={entry.sourceTitle}
+                sourceTitle={subtitleText}
                 title={entry.title}
                 accentHue={entry.accentHue}
                 showCaption={!entry.artworkUrl}
@@ -141,10 +158,12 @@ export const ExhibitDetailModal: React.FC<ExhibitDetailModalProps> = ({
 
             <div>
               <h2 className="detail-title">{entry.title}</h2>
-              <p className="detail-film">
-                {entry.sourceTitle || 'Untitled Feature'}
-                {entry.year ? ` (${entry.year})` : ''}
-              </p>
+              {(subtitleText || entry.year) && (
+                <p className="detail-film">
+                  {subtitleText}
+                  {entry.year ? (subtitleText ? ` (${entry.year})` : `${entry.year}`) : ''}
+                </p>
+              )}
 
               <div className="detail-meta-strip">
                 <button
@@ -158,10 +177,16 @@ export const ExhibitDetailModal: React.FC<ExhibitDetailModalProps> = ({
                 >
                   <User size={14} style={{ color: 'var(--gold)' }} />
                   <span style={{ textDecoration: 'underline', textDecorationColor: 'var(--gold-border-strong)' }}>
-                    {entry.composer || 'Unknown Composer'}
+                    {entry.composer || (isSong ? 'Unknown Artist' : 'Unknown Composer')}
                   </span>
                 </button>
-                {entry.album && (
+                {isClassical && entry.era && (
+                  <span className="detail-meta-item">
+                    <Landmark size={14} style={{ color: 'var(--gold)' }} />
+                    {entry.era} Era
+                  </span>
+                )}
+                {!isSong && !isClassical && entry.album && (
                   <span className="detail-meta-item">
                     <Disc3 size={14} style={{ color: 'var(--gold)' }} />
                     {entry.album}
@@ -253,34 +278,49 @@ export const ExhibitDetailModal: React.FC<ExhibitDetailModalProps> = ({
         {/* Curatorial Plaques */}
         <div className="modal-body">
           <div className="plaque-grid">
-            <section className="plaque">
-              <div className="plaque-header">
-                <span className="plaque-label">
-                  <Film size={13} /> Scene Context
-                </span>
-                {entry.sceneTimestamp && (
-                  <span
-                    style={{
-                      fontFamily: 'var(--font-mono)',
-                      fontSize: '0.67rem',
-                      color: 'var(--gold-bright)',
-                      border: '1px solid var(--gold-border)',
-                      borderRadius: 4,
-                      padding: '0.12rem 0.42rem',
-                    }}
-                  >
-                    @ {entry.sceneTimestamp}
+            {isSong ? (
+              <section className="plaque">
+                <div className="plaque-header">
+                  <span className="plaque-label">
+                    <Lightbulb size={13} /> Meaning of the Song
                   </span>
+                </div>
+                {entry.songMeaning?.trim() ? (
+                  <p className="plaque-text">{entry.songMeaning}</p>
+                ) : (
+                  <p className="plaque-empty">No song meaning added yet.</p>
                 )}
-              </div>
-              {entry.sceneContext ? (
-                <p className="plaque-text">{entry.sceneContext}</p>
-              ) : (
-                <p className="plaque-empty">No scene context added yet.</p>
-              )}
-            </section>
+              </section>
+            ) : !isClassical ? (
+              <section className="plaque">
+                <div className="plaque-header">
+                  <span className="plaque-label">
+                    <Film size={13} /> Scene Context
+                  </span>
+                  {entry.sceneTimestamp && (
+                    <span
+                      style={{
+                        fontFamily: 'var(--font-mono)',
+                        fontSize: '0.67rem',
+                        color: 'var(--gold-bright)',
+                        border: '1px solid var(--gold-border)',
+                        borderRadius: 4,
+                        padding: '0.12rem 0.42rem',
+                      }}
+                    >
+                      @ {entry.sceneTimestamp}
+                    </span>
+                  )}
+                </div>
+                {entry.sceneContext ? (
+                  <p className="plaque-text">{entry.sceneContext}</p>
+                ) : (
+                  <p className="plaque-empty">No scene context added yet.</p>
+                )}
+              </section>
+            ) : null}
 
-            <section className="plaque">
+            <section className={`plaque ${isClassical ? 'plaque-wide' : ''}`}>
               <div className="plaque-header">
                 <span className="plaque-label">
                   <ScrollText size={13} /> How It Was Made
@@ -292,6 +332,21 @@ export const ExhibitDetailModal: React.FC<ExhibitDetailModalProps> = ({
                 <p className="plaque-empty">No making-of notes added yet.</p>
               )}
             </section>
+
+            {isSong && (
+              <section className="plaque plaque-wide">
+                <div className="plaque-header">
+                  <span className="plaque-label">
+                    <Quote size={13} /> Lyrics
+                  </span>
+                </div>
+                {entry.lyrics?.trim() ? (
+                  <div className="lyrics-box">{entry.lyrics}</div>
+                ) : (
+                  <p className="plaque-empty">No lyrics added yet.</p>
+                )}
+              </section>
+            )}
 
             <section className="plaque plaque-wide">
               <div className="plaque-header">

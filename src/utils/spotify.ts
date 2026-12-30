@@ -1,4 +1,10 @@
-import type { ImportedTrackDraft, SpotifyAuthConfig, SpotifyPlaylistSummary } from '../types/ost';
+import type {
+  ImportedTrackDraft,
+  MuseumKind,
+  SpotifyAuthConfig,
+  SpotifyPlaylistSummary,
+  SpotifyTrackSearchResult,
+} from '../types/ost';
 import { clearPkceSession, readPkceSession, savePkceSession } from './storage';
 
 const SPOTIFY_SCOPES = 'playlist-read-private playlist-read-collaborative';
@@ -57,12 +63,35 @@ export function formatDuration(ms: number | null): string {
   return `${minutes}:${String(seconds).padStart(2, '0')}`;
 }
 
-export function isNeedsContext(entry: {
-  sceneContext: string;
-  makingOfContext: string;
-  moods: string[];
-  instruments: string[];
-}): boolean {
+export function isNeedsContext(
+  entry: {
+    sceneContext: string;
+    songMeaning?: string;
+    lyrics?: string;
+    era?: string;
+    makingOfContext: string;
+    moods: string[];
+    genres: string[];
+    instruments: string[];
+  },
+  kind: MuseumKind = 'ost',
+): boolean {
+  if (kind === 'classical') {
+    return (
+      !(entry.era ?? '').trim() ||
+      entry.makingOfContext.trim().length < 10 ||
+      entry.moods.length === 0 ||
+      entry.instruments.length === 0
+    );
+  }
+  if (kind === 'song') {
+    return (
+      (entry.songMeaning ?? '').trim().length < 10 ||
+      (entry.lyrics ?? '').trim().length < 10 ||
+      entry.moods.length === 0 ||
+      entry.genres.length === 0
+    );
+  }
   return (
     entry.sceneContext.trim().length < 10 ||
     entry.makingOfContext.trim().length < 10 ||
@@ -71,18 +100,52 @@ export function isNeedsContext(entry: {
   );
 }
 
-export function completenessScore(entry: {
-  sceneContext: string;
-  makingOfContext: string;
-  soundDescription?: string;
-  moods: string[];
-  genres: string[];
-  instruments: string[];
-  composer: string;
-  sourceTitle: string;
-  spotifyTrackId: string;
-}): number {
+export function completenessScore(
+  entry: {
+    sceneContext: string;
+    songMeaning?: string;
+    lyrics?: string;
+    era?: string;
+    majorWork?: string;
+    keySignature?: string;
+    makingOfContext: string;
+    soundDescription?: string;
+    moods: string[];
+    genres: string[];
+    instruments: string[];
+    composer: string;
+    sourceTitle: string;
+    spotifyTrackId: string;
+  },
+  kind: MuseumKind = 'ost',
+): number {
   let score = 0;
+  if (kind === 'classical') {
+    if ((entry.era ?? '').trim()) score += 15;
+    if (entry.makingOfContext.trim().length >= 10) score += 20;
+    if ((entry.soundDescription ?? '').trim().length >= 10) score += 15;
+    if ((entry.keySignature ?? '').trim()) score += 10;
+    if (entry.moods.length > 0) score += 10;
+    if (entry.genres.length > 0) score += 5;
+    if (entry.instruments.length > 0) score += 10;
+    if (entry.composer.trim()) score += 5;
+    if ((entry.majorWork ?? '').trim()) score += 5;
+    if (entry.spotifyTrackId.trim()) score += 5;
+    return score;
+  }
+  if (kind === 'song') {
+    if ((entry.songMeaning ?? '').trim().length >= 10) score += 25;
+    if ((entry.lyrics ?? '').trim().length >= 10) score += 20;
+    if (entry.makingOfContext.trim().length >= 10) score += 10;
+    if ((entry.soundDescription ?? '').trim().length >= 10) score += 10;
+    if (entry.genres.length > 0) score += 10;
+    if (entry.moods.length > 0) score += 10;
+    if (entry.instruments.length > 0) score += 5;
+    if (entry.composer.trim()) score += 5;
+    if (entry.spotifyTrackId.trim()) score += 5;
+    return score;
+  }
+
   if (entry.sceneContext.trim().length >= 10) score += 20;
   if (entry.makingOfContext.trim().length >= 10) score += 20;
   if ((entry.soundDescription ?? '').trim().length >= 10) score += 15;
@@ -284,6 +347,94 @@ export async function refreshSpotifyToken(auth: SpotifyAuthConfig): Promise<Spot
     expiresAt: Date.now() + data.expires_in * 1000,
     refreshToken: data.refresh_token ?? auth.refreshToken,
   };
+}
+
+export async function getValidSpotifyToken(
+  auth: SpotifyAuthConfig | null | undefined,
+  onUpdateAuth?: (auth: SpotifyAuthConfig | null) => void,
+): Promise<string> {
+  if (!auth?.accessToken) {
+    throw new Error('Please connect your Spotify account first.');
+  }
+  if (Date.now() < auth.expiresAt - 60_000) {
+    return auth.accessToken;
+  }
+  const refreshed = await refreshSpotifyToken(auth);
+  onUpdateAuth?.(refreshed);
+  return refreshed.accessToken;
+}
+
+export async function searchSpotifyTracks(
+  accessToken: string,
+  query: string,
+  options?: { limit?: number; signal?: AbortSignal },
+): Promise<SpotifyTrackSearchResult[]> {
+  const cleanQuery = query.trim();
+  if (!cleanQuery) return [];
+
+  // Spotify Development / Personal Tier (Feb 2026+) caps /v1/search limit at 10
+  const limit = Math.max(1, Math.min(10, options?.limit ?? 10));
+  const params = new URLSearchParams({
+    q: cleanQuery,
+    type: 'track',
+    limit: String(limit),
+  });
+
+  const res = await fetch(`https://api.spotify.com/v1/search?${params.toString()}`, {
+    headers: { Authorization: `Bearer ${accessToken}` },
+    signal: options?.signal,
+  });
+
+  if (!res.ok) {
+    const errDetail = await readSpotifyErrorMessage(res);
+    if (res.status === 401) {
+      throw new Error('Spotify session expired. Please reconnect your account.');
+    }
+    if (res.status === 429) {
+      throw new Error(
+        `Spotify rate or quota limit reached${errDetail ? `: ${errDetail}` : '. Please wait a moment and try again.'}`,
+      );
+    }
+    throw new Error(
+      `Spotify search failed (${res.status})${errDetail ? `: ${errDetail}` : ''}.`,
+    );
+  }
+
+  const data = (await res.json()) as {
+    tracks?: {
+      items?: Array<{
+        id?: string;
+        name?: string;
+        duration_ms?: number;
+        external_urls?: { spotify?: string };
+        artists?: Array<{ name: string }>;
+        album?: {
+          name?: string;
+          release_date?: string;
+          images?: Array<{ url: string }>;
+        };
+      } | null>;
+    };
+  };
+
+  const results: SpotifyTrackSearchResult[] = [];
+  for (const t of data.tracks?.items ?? []) {
+    if (!t || !t.id || !t.name) continue;
+    const yearMatch = t.album?.release_date?.match(/^(\d{4})/);
+    const images = t.album?.images ?? [];
+    results.push({
+      id: t.id,
+      title: t.name,
+      composer: (t.artists ?? []).map((a) => a.name).join(', '),
+      album: t.album?.name ?? '',
+      year: yearMatch ? parseInt(yearMatch[1], 10) : null,
+      durationMs: t.duration_ms ?? null,
+      artworkUrl: images[0]?.url ?? images[1]?.url ?? '',
+      spotifyUrl: t.external_urls?.spotify ?? `https://open.spotify.com/track/${t.id}`,
+    });
+  }
+
+  return results;
 }
 
 export async function fetchUserPlaylists(

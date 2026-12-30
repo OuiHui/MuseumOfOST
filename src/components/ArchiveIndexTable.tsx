@@ -1,10 +1,11 @@
 import React from 'react';
 import { ArrowDown, ArrowUp, Disc3, Trash2 } from 'lucide-react';
-import type { OstEntry, SortDirection, SortField } from '../types/ost';
+import type { MuseumKind, OstEntry, SortDirection, SortField } from '../types/ost';
 import { completenessScore, formatDuration } from '../utils/spotify';
 
 interface ArchiveIndexTableProps {
   entries: OstEntry[];
+  museumKind?: MuseumKind;
   sortBy: SortField;
   sortDir: SortDirection;
   onSort: (field: SortField) => void;
@@ -14,12 +15,15 @@ interface ArchiveIndexTableProps {
 
 export const ArchiveIndexTable: React.FC<ArchiveIndexTableProps> = ({
   entries,
+  museumKind = 'ost',
   sortBy,
   sortDir,
   onSort,
   onOpen,
   onDelete,
 }) => {
+  const isSong = museumKind === 'song';
+  const isClassical = museumKind === 'classical';
   const renderSortIcon = (field: SortField) => {
     if (sortBy !== field) return null;
     return sortDir === 'asc' ? (
@@ -38,15 +42,16 @@ export const ArchiveIndexTable: React.FC<ArchiveIndexTableProps> = ({
               Cat #{renderSortIcon('catalogNumber')}
             </th>
             <th className="sortable" onClick={() => onSort('title')}>
-              Track / Film{renderSortIcon('title')}
+              {isClassical ? 'Piece / Major Work' : isSong ? 'Track / Album' : 'Track / Film'}
+              {renderSortIcon('title')}
             </th>
             <th className="sortable" onClick={() => onSort('composer')}>
-              Composer{renderSortIcon('composer')}
+              {isSong ? 'Artist' : 'Composer'}{renderSortIcon('composer')}
             </th>
             <th className="sortable" onClick={() => onSort('year')}>
               Year{renderSortIcon('year')}
             </th>
-            <th>Mood &amp; Genre</th>
+            <th>{isClassical ? 'Era & Key' : 'Mood & Genre'}</th>
             <th>Instruments</th>
             <th className="sortable" onClick={() => onSort('durationMs')}>
               Len{renderSortIcon('durationMs')}
@@ -59,7 +64,12 @@ export const ArchiveIndexTable: React.FC<ArchiveIndexTableProps> = ({
         </thead>
         <tbody>
           {entries.map((entry) => {
-            const pct = completenessScore(entry);
+            const pct = completenessScore(entry, museumKind);
+            const subLabel = isClassical
+              ? (entry.majorWork ?? '').trim() || '—'
+              : isSong
+                ? entry.album || entry.sourceTitle || '—'
+                : entry.sourceTitle || '—';
             return (
               <tr key={entry.id} onClick={() => onOpen(entry)}>
                 <td>
@@ -77,7 +87,7 @@ export const ArchiveIndexTable: React.FC<ArchiveIndexTableProps> = ({
                       />
                     )}
                   </div>
-                  <div className="index-film">{entry.sourceTitle || '—'}</div>
+                  <div className="index-film">{subLabel}</div>
                 </td>
                 <td style={{ color: 'var(--stone)' }}>{entry.composer || '—'}</td>
                 <td style={{ fontFamily: 'var(--font-mono)', fontSize: '0.75rem', color: 'var(--muted)' }}>
@@ -85,16 +95,27 @@ export const ArchiveIndexTable: React.FC<ArchiveIndexTableProps> = ({
                 </td>
                 <td>
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.25rem' }}>
-                    {entry.moods.slice(0, 2).map((m) => (
-                      <span key={m} className="tag tag-mood">
-                        {m}
-                      </span>
-                    ))}
-                    {entry.genres.slice(0, 1).map((g) => (
-                      <span key={g} className="tag tag-genre">
-                        {g}
-                      </span>
-                    ))}
+                    {isClassical ? (
+                      <>
+                        {entry.era && <span className="tag tag-era">{entry.era}</span>}
+                        {entry.keySignature && (
+                          <span className="tag tag-genre">{entry.keySignature}</span>
+                        )}
+                      </>
+                    ) : (
+                      <>
+                        {entry.moods.slice(0, 2).map((m) => (
+                          <span key={m} className="tag tag-mood">
+                            {m}
+                          </span>
+                        ))}
+                        {entry.genres.slice(0, 1).map((g) => (
+                          <span key={g} className="tag tag-genre">
+                            {g}
+                          </span>
+                        ))}
+                      </>
+                    )}
                   </div>
                 </td>
                 <td>
