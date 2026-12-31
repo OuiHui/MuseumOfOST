@@ -57,6 +57,7 @@ export type SortField =
   | 'title'
   | 'sourceTitle'
   | 'composer'
+  | 'genre'
   | 'year'
   | 'durationMs'
   | 'catalogNumber'

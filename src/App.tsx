@@ -105,6 +105,7 @@ const SORT_LABELS: Record<SortField, string> = {
   title: 'Track Title',
   sourceTitle: 'Film / Source',
   composer: 'Composer',
+  genre: 'Genre',
   year: 'Release Year',
   durationMs: 'Duration',
   catalogNumber: 'Catalog #',
@@ -594,6 +595,15 @@ export default function App() {
           );
         case 'composer':
           return a.composer.localeCompare(b.composer) * dir;
+        case 'genre': {
+          const ga = a.genres[0]?.trim() ?? '';
+          const gb = b.genres[0]?.trim() ?? '';
+          if (!ga && !gb) return a.title.localeCompare(b.title);
+          if (!ga) return 1;
+          if (!gb) return -1;
+          const cmp = ga.localeCompare(gb) * dir;
+          return cmp !== 0 ? cmp : a.title.localeCompare(b.title);
+        }
         case 'year':
           return ((a.year ?? 0) - (b.year ?? 0)) * dir;
         case 'durationMs':

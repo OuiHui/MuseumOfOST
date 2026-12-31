@@ -56,7 +56,13 @@ export const ArchiveIndexTable: React.FC<ArchiveIndexTableProps> = ({
             <th className="sortable" onClick={() => onSort('year')}>
               Year{renderSortIcon('year')}
             </th>
-            <th>{isClassical ? 'Era & Key' : 'Mood & Genre'}</th>
+            {isClassical ? (
+              <th>Era & Key</th>
+            ) : (
+              <th className="sortable" onClick={() => onSort('genre')}>
+                Mood & Genre{renderSortIcon('genre')}
+              </th>
+            )}
             <th>Instruments</th>
             <th className="sortable" onClick={() => onSort('durationMs')}>
               Len{renderSortIcon('durationMs')}
