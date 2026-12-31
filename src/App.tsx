@@ -1332,7 +1332,7 @@ export default function App() {
                 {isClassicalMuseum
                   ? 'Imported tracks missing era, history notes, moods, or instruments.'
                   : isSongMuseum
-                    ? 'Imported Spotify tracks missing song meaning, lyrics, moods, or genres.'
+                    ? 'Imported Spotify tracks missing song meaning, making-of notes, moods, or genres.'
                     : 'Imported Spotify tracks missing scene context, making-of notes, moods, or instruments.'}
               </p>
             </div>
@@ -1602,7 +1602,7 @@ export default function App() {
                       {isClassicalMuseum
                         ? 'Needs era / notes only'
                         : isSongMuseum
-                          ? 'Needs meaning / lyrics only'
+                          ? 'Needs meaning / notes only'
                           : 'Needs context notes only'}
                     </label>
                   </div>
@@ -1751,7 +1751,7 @@ export default function App() {
                     ? isClassicalMuseum
                       ? 'All archived works have an era, notes, moods, and instruments.'
                       : isSongMuseum
-                        ? 'All archived songs have meaning, lyrics, moods, and genres.'
+                        ? 'All archived songs have meaning, making-of notes, moods, and genres.'
                         : 'All archived tracks have scene context, making-of notes, moods, and instruments.'
                     : museumEntries.length === 0
                       ? isClassicalMuseum

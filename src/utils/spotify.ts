@@ -87,7 +87,7 @@ export function isNeedsContext(
   if (kind === 'song') {
     return (
       (entry.songMeaning ?? '').trim().length < 10 ||
-      (entry.lyrics ?? '').trim().length < 10 ||
+      entry.makingOfContext.trim().length < 10 ||
       entry.moods.length === 0 ||
       entry.genres.length === 0
     );
@@ -134,13 +134,12 @@ export function completenessScore(
     return score;
   }
   if (kind === 'song') {
-    if ((entry.songMeaning ?? '').trim().length >= 10) score += 25;
-    if ((entry.lyrics ?? '').trim().length >= 10) score += 20;
-    if (entry.makingOfContext.trim().length >= 10) score += 10;
-    if ((entry.soundDescription ?? '').trim().length >= 10) score += 10;
+    if ((entry.songMeaning ?? '').trim().length >= 10) score += 30;
+    if (entry.makingOfContext.trim().length >= 10) score += 15;
+    if ((entry.soundDescription ?? '').trim().length >= 10) score += 15;
     if (entry.genres.length > 0) score += 10;
     if (entry.moods.length > 0) score += 10;
-    if (entry.instruments.length > 0) score += 5;
+    if (entry.instruments.length > 0) score += 10;
     if (entry.composer.trim()) score += 5;
     if (entry.spotifyTrackId.trim()) score += 5;
     return score;

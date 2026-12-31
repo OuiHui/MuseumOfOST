@@ -333,18 +333,14 @@ export const ExhibitDetailModal: React.FC<ExhibitDetailModalProps> = ({
               )}
             </section>
 
-            {isSong && (
+            {isSong && entry.lyrics?.trim() && (
               <section className="plaque plaque-wide">
                 <div className="plaque-header">
                   <span className="plaque-label">
                     <Quote size={13} /> Lyrics
                   </span>
                 </div>
-                {entry.lyrics?.trim() ? (
-                  <div className="lyrics-box">{entry.lyrics}</div>
-                ) : (
-                  <p className="plaque-empty">No lyrics added yet.</p>
-                )}
+                <div className="lyrics-box">{entry.lyrics}</div>
               </section>
             )}
 

@@ -895,7 +895,7 @@ export const ExhibitEditorModal: React.FC<ExhibitEditorModalProps> = ({
 
                 <div className="form-field full">
                   <label className="form-label" htmlFor="ost-lyrics">
-                    Lyrics
+                    Lyrics (optional)
                   </label>
                   <textarea
                     id="ost-lyrics"

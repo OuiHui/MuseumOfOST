@@ -137,7 +137,7 @@ export const ExhibitCard: React.FC<ExhibitCardProps> = ({
                 isClassical
                   ? 'Missing era, notes, moods, or instruments'
                   : isSong
-                    ? 'Missing song meaning, lyrics, moods, or genres'
+                    ? 'Missing song meaning, making-of notes, moods, or genres'
                     : 'Missing scene context, notes, moods, or instruments'
               }
             >
