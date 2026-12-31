@@ -12,66 +12,173 @@ interface ITunesResult {
 const previewUrlCache = new Map<string, string | null>();
 const inflightLookups = new Map<string, Promise<string | null>>();
 
-function normalizeText(raw: string): string {
+const VARIANT_KEYWORDS = [
+  'karaoke',
+  'tribute',
+  'made famous by',
+  'cover',
+  'instrumental',
+  'acoustic',
+  'live',
+  'remix',
+  'sped up',
+  'slowed',
+  'reverb',
+  '8-bit',
+  '8 bit',
+  'lullaby',
+  'piano version',
+  'guitar version',
+  'orchestral version',
+  'music box',
+];
+
+const EDITION_NOISE_RE =
+  /\s*(?:\([^)]*(?:remaster(?:ed)?|deluxe|bonus|expanded|anniversary|mono|stereo|from\s+["“'].*["”']|feat\.?|ft\.?|with\s+)[^)]*\)|\[[^\]]*(?:remaster(?:ed)?|deluxe|bonus|expanded|anniversary|mono|stereo|from\s+["“'].*["”']|feat\.?|ft\.?|with\s+)[^\]]*\]|-\s*(?:\d{4}\s*)?(?:remaster(?:ed)?|single version|album version|radio edit|bonus track|from\s+["“'].*["”']).*)$/gi;
+
+function normalizeUnicode(raw: string): string {
   return raw
+    .normalize('NFKC')
     .toLowerCase()
-    .replace(/\([^)]*(?:remaster|deluxe|bonus|version|edit|mono|stereo|live|feat\.?)[^)]*\)/gi, '')
-    .replace(/\[[^\]]*(?:remaster|deluxe|bonus|version|edit|mono|stereo|live|feat\.?)[^\]]*\]/gi, '')
-    .replace(/\s*-\s*(?:remastered|\d{4}\s*remaster|single version|radio edit|album version).*$/gi, '')
-    .replace(/[^a-z0-9\s]+/g, ' ')
+    .replace(/[^\p{L}\p{N}\s]+/gu, ' ')
     .replace(/\s+/g, ' ')
     .trim();
 }
 
+function stripEditionNoise(raw: string): string {
+  return raw
+    .normalize('NFKC')
+    .replace(EDITION_NOISE_RE, '')
+    .replace(EDITION_NOISE_RE, '')
+    .trim();
+}
+
+function hasVariantMismatch(targetFull: string, candidateFull: string): boolean {
+  const t = targetFull.toLowerCase();
+  const c = candidateFull.toLowerCase();
+  for (const kw of VARIANT_KEYWORDS) {
+    const inTarget = t.includes(kw);
+    const inCand = c.includes(kw);
+    if (inCand && !inTarget) return true;
+  }
+  return false;
+}
+
+function tokenMatchScore(a: string, b: string): number {
+  if (!a || !b) return 0;
+  if (a === b) return 10;
+
+  const tokensA = a.split(' ').filter(Boolean);
+  const tokensB = b.split(' ').filter(Boolean);
+  if (tokensA.length === 0 || tokensB.length === 0) return 0;
+
+  const setA = new Set(tokensA);
+  const setB = new Set(tokensB);
+
+  let intersection = 0;
+  for (const tok of setA) {
+    if (setB.has(tok)) intersection++;
+  }
+
+  const minSize = Math.min(setA.size, setB.size);
+  const maxSize = Math.max(setA.size, setB.size);
+
+  // Require full containment of the shorter title AND close word count so
+  // e.g. "Time" never matches "Time After Time" or "Good Time".
+  if (intersection === minSize && minSize / maxSize >= 0.75) {
+    return 5;
+  }
+  return 0;
+}
+
+function scoreArtistMatch(spotifyComposer: string, candArtistRaw: string): number {
+  const candArtist = normalizeUnicode(candArtistRaw);
+  if (!candArtist) return 0;
+
+  const artists = spotifyComposer
+    .split(',')
+    .map((a) => normalizeUnicode(a))
+    .filter(Boolean);
+  if (artists.length === 0) return 0;
+
+  // Exact match on full artist string or primary artist
+  const primary = artists[0];
+  if (candArtist === primary) return 8;
+  if (candArtist === normalizeUnicode(spotifyComposer)) return 8;
+
+  // Candidate contains the full primary artist as whole words (e.g. "Artist & Guest")
+  const candTokens = new Set(candArtist.split(' '));
+  for (let i = 0; i < artists.length; i++) {
+    const a = artists[i];
+    const aTokens = a.split(' ').filter(Boolean);
+    if (aTokens.length > 0 && aTokens.every((t) => candTokens.has(t))) {
+      return i === 0 ? 6 : 4;
+    }
+  }
+
+  return 0;
+}
+
 function scoreCandidate(track: SpotifyTrackSearchResult, candidate: ITunesResult): number {
-  if (!candidate.previewUrl) return -1;
+  if (!candidate.previewUrl || !candidate.trackName || !candidate.artistName) return -1;
 
-  const targetTitle = normalizeText(track.title);
-  const candTitle = normalizeText(candidate.trackName ?? '');
-  const primaryArtist = normalizeText(track.composer.split(',')[0] ?? '');
-  const candArtist = normalizeText(candidate.artistName ?? '');
-  const targetAlbum = normalizeText(track.album);
-  const candAlbum = normalizeText(candidate.collectionName ?? '');
+  // Reject karaoke / cover / live / remix / instrumental mismatches unless the target is one too
+  const targetCombined = `${track.title} ${track.album}`;
+  const candCombined = `${candidate.trackName} ${candidate.collectionName ?? ''}`;
+  if (hasVariantMismatch(targetCombined, candCombined)) return -1;
 
-  let score = 0;
+  // 1. STRICT title match required
+  const targetTitleExact = normalizeUnicode(track.title);
+  const candTitleExact = normalizeUnicode(candidate.trackName);
+  const targetTitleClean = normalizeUnicode(stripEditionNoise(track.title));
+  const candTitleClean = normalizeUnicode(stripEditionNoise(candidate.trackName));
 
-  if (targetTitle && candTitle) {
-    if (candTitle === targetTitle) {
-      score += 6;
-    } else if (candTitle.includes(targetTitle) || targetTitle.includes(candTitle)) {
-      score += 3;
-    }
+  let titleScore = 0;
+  if (targetTitleExact && candTitleExact && targetTitleExact === candTitleExact) {
+    titleScore = 10;
+  } else if (targetTitleClean && candTitleClean && targetTitleClean === candTitleClean) {
+    titleScore = 8;
+  } else {
+    titleScore = Math.max(
+      tokenMatchScore(targetTitleExact, candTitleExact),
+      tokenMatchScore(targetTitleClean, candTitleClean),
+    );
   }
+  if (titleScore === 0) return -1;
 
-  if (primaryArtist && candArtist) {
-    if (candArtist === primaryArtist) {
-      score += 5;
-    } else if (candArtist.includes(primaryArtist) || primaryArtist.includes(candArtist)) {
-      score += 3;
-    }
-  }
+  // 2. STRICT artist match required
+  const artistScore = scoreArtistMatch(track.composer, candidate.artistName);
+  if (artistScore === 0) return -1;
 
-  if (targetAlbum && candAlbum) {
-    if (candAlbum === targetAlbum) {
-      score += 2;
-    } else if (candAlbum.includes(targetAlbum) || targetAlbum.includes(candAlbum)) {
-      score += 1;
-    }
-  }
-
+  // 3. Duration sanity check (reject dramatically different recordings/edits)
+  let durationBonus = 0;
   if (track.durationMs && candidate.trackTimeMillis) {
     const diffMs = Math.abs(track.durationMs - candidate.trackTimeMillis);
-    if (diffMs <= 5_000) score += 2;
-    else if (diffMs <= 15_000) score += 1;
+    if (diffMs > 25_000) return -1;
+    if (diffMs <= 3_000) durationBonus = 4;
+    else if (diffMs <= 8_000) durationBonus = 2;
   }
 
-  return score;
+  // 4. Album tie-breaker (only applied after title + artist + duration passed)
+  let albumBonus = 0;
+  const targetAlbumExact = normalizeUnicode(track.album);
+  const candAlbumExact = normalizeUnicode(candidate.collectionName ?? '');
+  const targetAlbumClean = normalizeUnicode(stripEditionNoise(track.album));
+  const candAlbumClean = normalizeUnicode(stripEditionNoise(candidate.collectionName ?? ''));
+  if (targetAlbumExact && candAlbumExact && targetAlbumExact === candAlbumExact) {
+    albumBonus = 3;
+  } else if (targetAlbumClean && candAlbumClean && targetAlbumClean === candAlbumClean) {
+    albumBonus = 2;
+  }
+
+  return titleScore + artistScore + durationBonus + albumBonus;
 }
 
 /**
  * Resolves a direct audio preview URL for instant 1-click playback.
  * Uses Spotify's `preview_url` when available, otherwise falls back to Apple's
- * public CORS-enabled iTunes Search API for a 30-second AAC preview clip.
+ * public CORS-enabled iTunes Search API with strict title/artist/duration matching.
+ * Returns null if no high-confidence match exists (caller falls back to Spotify's embed).
  */
 export async function resolveTrackPreviewUrl(
   track: SpotifyTrackSearchResult,
@@ -90,18 +197,19 @@ export async function resolveTrackPreviewUrl(
 
   const promise = (async () => {
     try {
+      const cleanTitle = stripEditionNoise(track.title) || track.title;
       const primaryArtist = track.composer.split(',')[0]?.trim() ?? '';
-      const term = `${track.title} ${primaryArtist}`.trim();
+      const term = `${cleanTitle} ${primaryArtist}`.trim();
       if (!term) return null;
 
-      const url = `https://itunes.apple.com/search?term=${encodeURIComponent(term)}&media=music&entity=song&limit=6`;
+      const url = `https://itunes.apple.com/search?term=${encodeURIComponent(term)}&media=music&entity=song&limit=10`;
       const res = await fetch(url);
       if (!res.ok) return null;
       const data = (await res.json()) as { results?: ITunesResult[] };
       const candidates = data.results ?? [];
 
       let bestUrl: string | null = null;
-      let bestScore = 0;
+      let bestScore = -1;
 
       for (const cand of candidates) {
         const score = scoreCandidate(track, cand);
@@ -111,8 +219,8 @@ export async function resolveTrackPreviewUrl(
         }
       }
 
-      // Require reasonable title/artist match to avoid playing the wrong song
-      const resolved = bestScore >= 5 ? bestUrl : null;
+      // Both title (>= 5) and artist (>= 4) are mandatory, so minimum valid score is 9
+      const resolved = bestScore >= 9 ? bestUrl : null;
       previewUrlCache.set(track.id, resolved);
       return resolved;
     } catch {
@@ -133,7 +241,7 @@ export function getCachedPreviewUrl(trackId: string): string | null | undefined 
 /**
  * Manages a single shared HTMLAudioElement for instant 1-click album cover previews
  * across Spotify search results. Falls back to Spotify's embed player only if no
- * direct audio preview URL is found.
+ * direct audio preview URL matches strictly.
  */
 export function useTrackAudioPreview(results: SpotifyTrackSearchResult[]) {
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -151,7 +259,7 @@ export function useTrackAudioPreview(results: SpotifyTrackSearchResult[]) {
       audio.preload = 'auto';
       audio.volume = 0.85;
       audio.addEventListener('timeupdate', () => {
-        if (audio.duration > 0 && Number.isFinite(audio.duration)) {
+        if (activeIdRef.current && audio.duration > 0 && Number.isFinite(audio.duration)) {
           setProgress(Math.min(1, audio.currentTime / audio.duration));
         }
       });
@@ -162,13 +270,12 @@ export function useTrackAudioPreview(results: SpotifyTrackSearchResult[]) {
       });
       audio.addEventListener('error', () => {
         const failedId = activeIdRef.current;
+        if (!failedId) return;
         activeIdRef.current = null;
         setPlayingTrackId(null);
         setLoadingTrackId(null);
         setProgress(0);
-        if (failedId) {
-          setFallbackEmbedId(failedId);
-        }
+        setFallbackEmbedId(failedId);
       });
       audioRef.current = audio;
     }
@@ -190,7 +297,6 @@ export function useTrackAudioPreview(results: SpotifyTrackSearchResult[]) {
 
   const toggleTrack = useCallback(
     async (track: SpotifyTrackSearchResult) => {
-      // Clicking the active track pauses/stops it immediately
       if (
         playingTrackId === track.id ||
         loadingTrackId === track.id ||
@@ -204,11 +310,9 @@ export function useTrackAudioPreview(results: SpotifyTrackSearchResult[]) {
       setFallbackEmbedId(null);
       setProgress(0);
 
-      // Pause any currently playing track
       const audio = getAudio();
       audio.pause();
 
-      // Synchronous path when URL is already cached/prefetched: instant audio on click!
       const knownUrl = track.previewUrl ?? previewUrlCache.get(track.id);
       if (knownUrl) {
         activeIdRef.current = track.id;
@@ -225,7 +329,6 @@ export function useTrackAudioPreview(results: SpotifyTrackSearchResult[]) {
         return;
       }
 
-      // Explicitly cached as unavailable: open Spotify embed fallback immediately
       if (knownUrl === null) {
         activeIdRef.current = null;
         setPlayingTrackId(null);
@@ -234,7 +337,6 @@ export function useTrackAudioPreview(results: SpotifyTrackSearchResult[]) {
         return;
       }
 
-      // Not resolved yet: look it up now, then play (or fall back to Spotify embed)
       activeIdRef.current = track.id;
       setLoadingTrackId(track.id);
       const url = await resolveTrackPreviewUrl(track);
@@ -280,7 +382,6 @@ export function useTrackAudioPreview(results: SpotifyTrackSearchResult[]) {
     );
     if (toPrefetch.length === 0) return;
 
-    // Gentle staggered prefetch so we don't burst requests on large result sets
     const timers: number[] = [];
     toPrefetch.slice(0, 10).forEach((track, idx) => {
       const id = window.setTimeout(() => {
@@ -298,6 +399,7 @@ export function useTrackAudioPreview(results: SpotifyTrackSearchResult[]) {
   // Cleanup audio on unmount
   useEffect(() => {
     return () => {
+      activeIdRef.current = null;
       if (audioRef.current) {
         audioRef.current.pause();
         audioRef.current.src = '';
