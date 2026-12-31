@@ -1,4 +1,4 @@
-# Museum of OST
+# Music Museum
 
 A dark-themed web app for cataloging original soundtracks from Spotify with:
 
