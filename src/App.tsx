@@ -18,12 +18,14 @@ import {
   List,
   MoreVertical,
   Music,
+  Play,
   Plus,
   Redo2,
   RotateCcw,
   Search,
   Shuffle,
   SlidersHorizontal,
+  Square,
   Trash2,
   Undo2,
   UserRound,
@@ -37,6 +39,7 @@ import { ExhibitDetailModal } from './components/ExhibitDetailModal';
 import { ExhibitEditorModal } from './components/ExhibitEditorModal';
 import { ImportModal, type ImportTab } from './components/ImportModal';
 import { MuseumManagerModal } from './components/MuseumManagerModal';
+import { SpotifyMiniEmbed } from './components/SpotifyMiniEmbed';
 import { DEFAULT_MUSEUM, DEFAULT_MUSEUM_ID, SEED_ENTRIES } from './data/seedData';
 import type {
   ActiveTab,
@@ -133,6 +136,7 @@ export default function App() {
 
   const [spotlights, setSpotlights] = useState<Record<string, string>>(() => loadSpotlights());
   const [selectedEntryId, setSelectedEntryId] = useState<string | null>(null);
+  const [previewEntryId, setPreviewEntryId] = useState<string | null>(null);
   const [editingEntry, setEditingEntry] = useState<OstEntry | null | 'new'>(null);
   const [managingMuseum, setManagingMuseum] = useState<MuseumConfig | null | 'new' | 'closed'>(
     'closed',
@@ -613,6 +617,19 @@ export default function App() {
     [museumEntries, selectedEntryId],
   );
 
+  const previewEntry = useMemo(
+    () =>
+      previewEntryId
+        ? entries.find((e) => e.id === previewEntryId && Boolean(e.spotifyTrackId)) ?? null
+        : null,
+    [entries, previewEntryId],
+  );
+
+  const handleTogglePreview = (entry: OstEntry) => {
+    if (!entry.spotifyTrackId) return;
+    setPreviewEntryId((curr) => (curr === entry.id ? null : entry.id));
+  };
+
   const selectedIndexInFiltered = useMemo(
     () => filteredEntries.findIndex((e) => e.id === selectedEntryId),
     [filteredEntries, selectedEntryId],
@@ -859,7 +876,7 @@ export default function App() {
   const resetFilters = () => setFilters(DEFAULT_FILTERS);
 
   return (
-    <div className="app-shell">
+    <div className={`app-shell ${previewEntry ? 'has-mini-player' : ''}`}>
       {/* Top Bar */}
       <header className="topbar">
         <div className="topbar-inner">
@@ -1251,9 +1268,20 @@ export default function App() {
 
             <div className="hero-stage">
               <div
-                className="hero-poster-frame"
-                style={{ aspectRatio: '16 / 10', cursor: 'pointer' }}
-                onClick={() => setSelectedEntryId(spotlightEntry.id)}
+                className={`hero-poster-frame ${spotlightEntry.spotifyTrackId ? 'previewable' : ''} ${previewEntry?.id === spotlightEntry.id ? 'previewing' : ''}`}
+                style={{ aspectRatio: '16 / 10', cursor: 'pointer', position: 'relative' }}
+                onClick={() =>
+                  spotlightEntry.spotifyTrackId
+                    ? handleTogglePreview(spotlightEntry)
+                    : setSelectedEntryId(spotlightEntry.id)
+                }
+                title={
+                  spotlightEntry.spotifyTrackId
+                    ? previewEntry?.id === spotlightEntry.id
+                      ? `Stop preview of "${spotlightEntry.title}"`
+                      : `Preview "${spotlightEntry.title}"`
+                    : `Open "${spotlightEntry.title}"`
+                }
               >
                 <ArtworkPoster
                   artworkUrl={spotlightEntry.artworkUrl}
@@ -1267,6 +1295,29 @@ export default function App() {
                   title={spotlightEntry.title}
                   accentHue={spotlightEntry.accentHue}
                 />
+                {spotlightEntry.spotifyTrackId && (
+                  <button
+                    type="button"
+                    className="plate-play-overlay"
+                    aria-label={
+                      previewEntry?.id === spotlightEntry.id
+                        ? `Stop preview of ${spotlightEntry.title}`
+                        : `Preview ${spotlightEntry.title}`
+                    }
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleTogglePreview(spotlightEntry);
+                    }}
+                  >
+                    <span className="plate-play-circle">
+                      {previewEntry?.id === spotlightEntry.id ? (
+                        <Square size={18} fill="currentColor" />
+                      ) : (
+                        <Play size={20} fill="currentColor" />
+                      )}
+                    </span>
+                  </button>
+                )}
               </div>
             </div>
           </section>
@@ -1732,7 +1783,12 @@ export default function App() {
                     key={entry.id}
                     entry={entry}
                     museumKind={activeMuseum.kind}
-                    onOpen={(e) => setSelectedEntryId(e.id)}
+                    isPreviewing={previewEntry?.id === entry.id}
+                    onPreview={handleTogglePreview}
+                    onOpen={(e) => {
+                      if (previewEntry?.id === e.id) setPreviewEntryId(null);
+                      setSelectedEntryId(e.id);
+                    }}
                     onEdit={(e) => setEditingEntry(e)}
                     onDelete={handleDeleteEntry}
                     onFilterTag={handleFilterTagFromCard}
@@ -1743,10 +1799,15 @@ export default function App() {
               <ArchiveIndexTable
                 entries={filteredEntries}
                 museumKind={activeMuseum.kind}
+                previewingEntryId={previewEntry?.id ?? null}
+                onPreview={handleTogglePreview}
                 sortBy={filters.sortBy}
                 sortDir={filters.sortDir}
                 onSort={handleTableSort}
-                onOpen={(e) => setSelectedEntryId(e.id)}
+                onOpen={(e) => {
+                  if (previewEntry?.id === e.id) setPreviewEntryId(null);
+                  setSelectedEntryId(e.id);
+                }}
                 onDelete={handleDeleteEntry}
               />
             )}
@@ -1840,8 +1901,49 @@ export default function App() {
         />
       )}
 
+      {previewEntry && !selectedEntry && (
+        <aside className="mini-player-bar" aria-label={`Now previewing ${previewEntry.title}`}>
+          <div className="mini-player-inner">
+            <div className="mini-player-info">
+              <button
+                type="button"
+                className="mini-player-title-btn"
+                onClick={() => {
+                  setSelectedEntryId(previewEntry.id);
+                  setPreviewEntryId(null);
+                }}
+                title="Open full exhibit notes"
+              >
+                <span className="catalog-badge">{previewEntry.catalogNumber}</span>
+                <span className="mini-player-title">{previewEntry.title}</span>
+                {previewEntry.composer && (
+                  <span className="mini-player-artist">· {previewEntry.composer}</span>
+                )}
+              </button>
+            </div>
+            <div className="mini-player-embed">
+              <SpotifyMiniEmbed
+                trackId={previewEntry.spotifyTrackId}
+                title={`Preview ${previewEntry.title}`}
+                autoPlay
+                height={80}
+              />
+            </div>
+            <button
+              type="button"
+              className="btn btn-ghost btn-icon mini-player-close"
+              onClick={() => setPreviewEntryId(null)}
+              title="Close preview player"
+              aria-label="Close preview player"
+            >
+              <X size={16} />
+            </button>
+          </div>
+        </aside>
+      )}
+
       {toast && (
-        <div className="toast" role="status" aria-live="polite">
+        <div className={`toast ${previewEntry && !selectedEntry ? 'above-mini-player' : ''}`} role="status" aria-live="polite">
           <Check size={14} />
           <span>{toast.message}</span>
           {toast.undo && (

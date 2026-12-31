@@ -1,5 +1,5 @@
 import React from 'react';
-import { Disc3, Edit3, PenLine, Trash2 } from 'lucide-react';
+import { Disc3, Edit3, PenLine, Play, Square, Trash2 } from 'lucide-react';
 import type { MuseumKind, OstEntry } from '../types/ost';
 import { completenessScore, formatDuration, isNeedsContext } from '../utils/spotify';
 import { ArtworkPoster } from './ArtworkPoster';
@@ -7,6 +7,8 @@ import { ArtworkPoster } from './ArtworkPoster';
 interface ExhibitCardProps {
   entry: OstEntry;
   museumKind?: MuseumKind;
+  isPreviewing?: boolean;
+  onPreview?: (entry: OstEntry) => void;
   onOpen: (entry: OstEntry) => void;
   onEdit: (entry: OstEntry) => void;
   onDelete: (id: string) => void;
@@ -16,11 +18,14 @@ interface ExhibitCardProps {
 export const ExhibitCard: React.FC<ExhibitCardProps> = ({
   entry,
   museumKind = 'ost',
+  isPreviewing = false,
+  onPreview,
   onOpen,
   onEdit,
   onDelete,
   onFilterTag,
 }) => {
+  const canPreview = Boolean(entry.spotifyTrackId && onPreview);
   const isSong = museumKind === 'song';
   const isClassical = museumKind === 'classical';
   const needsNotes = isNeedsContext(entry, museumKind);
@@ -49,13 +54,46 @@ export const ExhibitCard: React.FC<ExhibitCardProps> = ({
         }
       }}
     >
-      <div className="exhibit-plate">
+      <div
+        className={`exhibit-plate ${canPreview ? 'previewable' : ''} ${isPreviewing ? 'previewing' : ''}`}
+        onClick={
+          canPreview
+            ? (e) => {
+                e.stopPropagation();
+                onPreview?.(entry);
+              }
+            : undefined
+        }
+        title={
+          canPreview
+            ? isPreviewing
+              ? `Close preview of "${entry.title}"`
+              : `Preview "${entry.title}"`
+            : undefined
+        }
+      >
         <ArtworkPoster
           artworkUrl={entry.artworkUrl}
           sourceTitle={subtitleText}
           title={entry.title}
           accentHue={entry.accentHue}
         />
+
+        {canPreview && (
+          <button
+            type="button"
+            className="plate-play-overlay"
+            aria-label={isPreviewing ? `Stop preview of ${entry.title}` : `Preview ${entry.title}`}
+            onClick={(e) => {
+              e.stopPropagation();
+              onPreview?.(entry);
+            }}
+          >
+            <span className="plate-play-circle">
+              {isPreviewing ? <Square size={18} fill="currentColor" /> : <Play size={20} fill="currentColor" />}
+            </span>
+          </button>
+        )}
 
         <div className="plate-overlay-top">
           <span className="catalog-badge">{entry.catalogNumber}</span>

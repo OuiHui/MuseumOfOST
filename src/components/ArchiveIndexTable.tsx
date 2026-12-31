@@ -1,5 +1,5 @@
 import React from 'react';
-import { ArrowDown, ArrowUp, Disc3, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, Disc3, Play, Square, Trash2 } from 'lucide-react';
 import type { MuseumKind, OstEntry, SortDirection, SortField } from '../types/ost';
 import { completenessScore, formatDuration } from '../utils/spotify';
 import { ArtworkPoster } from './ArtworkPoster';
@@ -7,6 +7,8 @@ import { ArtworkPoster } from './ArtworkPoster';
 interface ArchiveIndexTableProps {
   entries: OstEntry[];
   museumKind?: MuseumKind;
+  previewingEntryId?: string | null;
+  onPreview?: (entry: OstEntry) => void;
   sortBy: SortField;
   sortDir: SortDirection;
   onSort: (field: SortField) => void;
@@ -17,6 +19,8 @@ interface ArchiveIndexTableProps {
 export const ArchiveIndexTable: React.FC<ArchiveIndexTableProps> = ({
   entries,
   museumKind = 'ost',
+  previewingEntryId = null,
+  onPreview,
   sortBy,
   sortDir,
   onSort,
@@ -71,8 +75,10 @@ export const ArchiveIndexTable: React.FC<ArchiveIndexTableProps> = ({
               : isSong
                 ? entry.album || entry.sourceTitle || '—'
                 : entry.sourceTitle || '—';
+            const canPreview = Boolean(entry.spotifyTrackId && onPreview);
+            const isPreviewing = previewingEntryId === entry.id;
             return (
-              <tr key={entry.id} onClick={() => onOpen(entry)}>
+              <tr key={entry.id} className={isPreviewing ? 'previewing' : undefined} onClick={() => onOpen(entry)}>
                 <td>
                   <span style={{ fontFamily: 'var(--font-mono)', fontSize: '0.72rem', color: 'var(--gold)' }}>
                     {entry.catalogNumber}
@@ -80,15 +86,39 @@ export const ArchiveIndexTable: React.FC<ArchiveIndexTableProps> = ({
                 </td>
                 <td>
                   <div className="index-track-cell">
-                    <div className="index-art-thumb">
-                      <ArtworkPoster
-                        artworkUrl={entry.artworkUrl}
-                        sourceTitle={subLabel === '—' ? '' : subLabel}
-                        title={entry.title}
-                        accentHue={entry.accentHue}
-                        showCaption={false}
-                      />
-                    </div>
+                    {canPreview ? (
+                      <button
+                        type="button"
+                        className={`index-art-thumb index-art-btn ${isPreviewing ? 'previewing' : ''}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onPreview?.(entry);
+                        }}
+                        title={isPreviewing ? `Stop preview of "${entry.title}"` : `Preview "${entry.title}"`}
+                        aria-label={isPreviewing ? `Stop preview of ${entry.title}` : `Preview ${entry.title}`}
+                      >
+                        <ArtworkPoster
+                          artworkUrl={entry.artworkUrl}
+                          sourceTitle={subLabel === '—' ? '' : subLabel}
+                          title={entry.title}
+                          accentHue={entry.accentHue}
+                          showCaption={false}
+                        />
+                        <span className="index-art-overlay" aria-hidden="true">
+                          {isPreviewing ? <Square size={12} fill="currentColor" /> : <Play size={14} fill="currentColor" />}
+                        </span>
+                      </button>
+                    ) : (
+                      <div className="index-art-thumb">
+                        <ArtworkPoster
+                          artworkUrl={entry.artworkUrl}
+                          sourceTitle={subLabel === '—' ? '' : subLabel}
+                          title={entry.title}
+                          accentHue={entry.accentHue}
+                          showCaption={false}
+                        />
+                      </div>
+                    )}
                     <div className="index-track-text">
                       <div className="index-title">
                         <span>{entry.title}</span>

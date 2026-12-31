@@ -27,7 +27,6 @@ import type {
 } from '../types/ost';
 import { hashToWarmHue } from '../utils/csv';
 import {
-  buildSpotifyEmbedUrl,
   buildSpotifySearchUrl,
   extractSpotifyTrackId,
   fetchTrackOEmbed,
@@ -37,6 +36,7 @@ import {
   searchSpotifyTracks,
 } from '../utils/spotify';
 import { createEntryId, generateNextCatalogNumber } from '../utils/storage';
+import { SpotifyMiniEmbed } from './SpotifyMiniEmbed';
 import { TagInput } from './TagInput';
 
 interface ExhibitEditorModalProps {
@@ -617,14 +617,11 @@ export const ExhibitEditorModal: React.FC<ExhibitEditorModalProps> = ({
                         </div>
                         {isPreviewing && (
                           <div className="spotify-result-player">
-                            <iframe
+                            <SpotifyMiniEmbed
+                              trackId={track.id}
                               title={`Preview ${track.title}`}
-                              src={buildSpotifyEmbedUrl(track.id)}
-                              width="100%"
-                              height="80"
-                              frameBorder="0"
-                              allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture"
-                              loading="lazy"
+                              autoPlay
+                              height={80}
                             />
                           </div>
                         )}
@@ -637,15 +634,10 @@ export const ExhibitEditorModal: React.FC<ExhibitEditorModalProps> = ({
               {lookupMessage && <span className="form-hint">{lookupMessage}</span>}
               {parsedTrackId && (
                 <div style={{ marginTop: '0.5rem' }}>
-                  <iframe
+                  <SpotifyMiniEmbed
+                    trackId={parsedTrackId}
                     title="Spotify preview"
-                    src={buildSpotifyEmbedUrl(parsedTrackId)}
-                    width="100%"
-                    height="80"
-                    frameBorder="0"
-                    allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture"
-                    loading="lazy"
-                    style={{ borderRadius: 10, display: 'block', background: '#121212' }}
+                    height={80}
                   />
                 </div>
               )}

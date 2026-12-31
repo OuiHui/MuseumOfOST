@@ -36,7 +36,6 @@ import type {
 import { draftsToEntries, parseSpotifyCsvToDrafts } from '../utils/csv';
 import {
   beginSpotifyPkceLogin,
-  buildSpotifyEmbedUrl,
   buildSpotifySearchUrl,
   extractSpotifyTrackId,
   fetchPlaylistTracks,
@@ -48,6 +47,7 @@ import {
   guessSourceTitleFromAlbum,
   searchSpotifyTracks,
 } from '../utils/spotify';
+import { SpotifyMiniEmbed } from './SpotifyMiniEmbed';
 import { TagInput } from './TagInput';
 
 export type ImportTab = 'search' | 'spotify-api' | 'links' | 'csv-json';
@@ -783,14 +783,11 @@ export const ImportModal: React.FC<ImportModalProps> = ({
                         </div>
                         {isPreviewing && (
                           <div className="spotify-result-player">
-                            <iframe
+                            <SpotifyMiniEmbed
+                              trackId={track.id}
                               title={`Preview ${track.title}`}
-                              src={buildSpotifyEmbedUrl(track.id)}
-                              width="100%"
-                              height="80"
-                              frameBorder="0"
-                              allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture"
-                              loading="lazy"
+                              autoPlay
+                              height={80}
                             />
                           </div>
                         )}
