@@ -4,6 +4,7 @@ import {
   ExternalLink,
   Loader2,
   Music,
+  Play,
   RefreshCw,
   Search,
   Trash2,
@@ -103,6 +104,7 @@ export const ExhibitEditorModal: React.FC<ExhibitEditorModalProps> = ({
   const [fetchingOEmbed, setFetchingOEmbed] = useState(false);
   const [searchingSpotify, setSearchingSpotify] = useState(false);
   const [searchResults, setSearchResults] = useState<SpotifyTrackSearchResult[]>([]);
+  const [previewTrackId, setPreviewTrackId] = useState<string | null>(null);
   const [searchError, setSearchError] = useState('');
   const [lookupMessage, setLookupMessage] = useState('');
   const [formError, setFormError] = useState('');
@@ -199,6 +201,7 @@ export const ExhibitEditorModal: React.FC<ExhibitEditorModalProps> = ({
 
     setSearchingSpotify(true);
     setSearchError('');
+    setPreviewTrackId(null);
     try {
       const token = await getValidSpotifyToken(spotifyAuth, onUpdateSpotifyAuth);
       const results = await searchSpotifyTracks(token, q, {
@@ -289,6 +292,7 @@ export const ExhibitEditorModal: React.FC<ExhibitEditorModalProps> = ({
     if (track.artworkUrl) {
       setArtworkUrl(track.artworkUrl);
     }
+    setPreviewTrackId(null);
     setSearchResults([]);
     setSearchError('');
     setLookupMessage(
@@ -454,6 +458,7 @@ export const ExhibitEditorModal: React.FC<ExhibitEditorModalProps> = ({
                       aria-label="Clear Spotify field"
                       onClick={() => {
                         setSpotifyInput('');
+                        setPreviewTrackId(null);
                         setSearchResults([]);
                         setSearchError('');
                         setLookupMessage('');
@@ -538,43 +543,92 @@ export const ExhibitEditorModal: React.FC<ExhibitEditorModalProps> = ({
               )}
 
               {searchResults.length > 0 && (
-                <div className="spotify-search-results" role="listbox" aria-label="Spotify search results">
+                <div className="spotify-search-results" role="list" aria-label="Spotify search results">
                   {searchResults.map((track) => {
                     const alreadyInMuseum = existingTrackIds.has(track.id);
+                    const isPreviewing = previewTrackId === track.id;
                     return (
-                      <button
+                      <div
                         key={track.id}
-                        type="button"
-                        className={`spotify-result-row ${alreadyInMuseum ? 'duplicate' : ''}`}
-                        onClick={() => handleSelectSearchResult(track)}
+                        role="listitem"
+                        className={`spotify-result-item ${isPreviewing ? 'previewing' : ''}`}
                       >
-                        <div className="spotify-result-thumb">
-                          {track.artworkUrl ? (
-                            <img src={track.artworkUrl} alt="" />
-                          ) : (
-                            <Music size={16} />
-                          )}
-                        </div>
-                        <div className="spotify-result-meta">
-                          <div className="spotify-result-title">
-                            <span>{track.title}</span>
-                            {alreadyInMuseum && (
-                              <span className="spotify-dup-pill">IN MUSEUM</span>
+                        <div
+                          className={`spotify-result-row static ${alreadyInMuseum ? 'duplicate' : ''}`}
+                        >
+                          <button
+                            type="button"
+                            className="spotify-result-thumb spotify-thumb-btn"
+                            onClick={() =>
+                              setPreviewTrackId((curr) => (curr === track.id ? null : track.id))
+                            }
+                            title={isPreviewing ? 'Hide preview' : `Preview "${track.title}"`}
+                            aria-label={isPreviewing ? `Hide preview of ${track.title}` : `Preview ${track.title}`}
+                          >
+                            {track.artworkUrl ? (
+                              <img src={track.artworkUrl} alt="" />
+                            ) : (
+                              <Music size={16} />
                             )}
+                            <span className="spotify-thumb-overlay" aria-hidden="true">
+                              {isPreviewing ? <X size={14} /> : <Play size={14} fill="currentColor" />}
+                            </span>
+                          </button>
+                          <div
+                            className="spotify-result-meta clickable"
+                            onClick={() => handleSelectSearchResult(track)}
+                            title={`Use "${track.title}"`}
+                          >
+                            <div className="spotify-result-title">
+                              <span>{track.title}</span>
+                              {alreadyInMuseum && (
+                                <span className="spotify-dup-pill">IN MUSEUM</span>
+                              )}
+                            </div>
+                            <div className="spotify-result-sub">
+                              {track.composer || 'Unknown artist'}
+                              {track.album ? ` · ${track.album}` : ''}
+                              {track.year ? ` (${track.year})` : ''}
+                            </div>
                           </div>
-                          <div className="spotify-result-sub">
-                            {track.composer || 'Unknown artist'}
-                            {track.album ? ` · ${track.album}` : ''}
-                            {track.year ? ` (${track.year})` : ''}
+                          <div className="spotify-result-right">
+                            <span className="spotify-result-dur">
+                              {formatDuration(track.durationMs)}
+                            </span>
+                            <button
+                              type="button"
+                              className={`btn btn-sm ${isPreviewing ? 'btn-spotify' : 'btn-ghost'} spotify-preview-btn`}
+                              onClick={() =>
+                                setPreviewTrackId((curr) => (curr === track.id ? null : track.id))
+                              }
+                              title={isPreviewing ? 'Hide preview player' : `Listen to "${track.title}"`}
+                            >
+                              {isPreviewing ? <X size={12} /> : <Play size={12} />}
+                              {isPreviewing ? 'Hide' : 'Preview'}
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-spotify btn-sm"
+                              onClick={() => handleSelectSearchResult(track)}
+                            >
+                              Use
+                            </button>
                           </div>
                         </div>
-                        <div className="spotify-result-right">
-                          <span className="spotify-result-dur">
-                            {formatDuration(track.durationMs)}
-                          </span>
-                          <span className="spotify-result-action">Use</span>
-                        </div>
-                      </button>
+                        {isPreviewing && (
+                          <div className="spotify-result-player">
+                            <iframe
+                              title={`Preview ${track.title}`}
+                              src={buildSpotifyEmbedUrl(track.id)}
+                              width="100%"
+                              height="80"
+                              frameBorder="0"
+                              allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture"
+                              loading="lazy"
+                            />
+                          </div>
+                        )}
+                      </div>
                     );
                   })}
                 </div>

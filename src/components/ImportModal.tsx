@@ -11,6 +11,7 @@ import {
   Loader2,
   LogOut,
   Music,
+  Play,
   Plus,
   Search,
   Upload,
@@ -35,6 +36,7 @@ import type {
 import { draftsToEntries, parseSpotifyCsvToDrafts } from '../utils/csv';
 import {
   beginSpotifyPkceLogin,
+  buildSpotifyEmbedUrl,
   buildSpotifySearchUrl,
   extractSpotifyTrackId,
   fetchPlaylistTracks,
@@ -81,6 +83,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({
   const [clientId, setClientId] = useState(spotifyAuth?.clientId ?? '');
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState<SpotifyTrackSearchResult[]>([]);
+  const [previewTrackId, setPreviewTrackId] = useState<string | null>(null);
   const [searching, setSearching] = useState(false);
   const [quickAddedIds, setQuickAddedIds] = useState<Set<string>>(() => new Set());
   const searchAbortRef = useRef<AbortController | null>(null);
@@ -197,6 +200,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({
 
     setError('');
     setInfo('');
+    setPreviewTrackId(null);
     setSearching(true);
     try {
       const token = await ensureValidToken();
@@ -222,7 +226,10 @@ export const ImportModal: React.FC<ImportModalProps> = ({
   };
 
   useEffect(() => {
-    if (tab !== 'search') return;
+    if (tab !== 'search') {
+      setPreviewTrackId(null);
+      return;
+    }
     const q = searchQuery.trim();
     if (!q) {
       searchAbortRef.current?.abort();
@@ -645,6 +652,7 @@ export const ImportModal: React.FC<ImportModalProps> = ({
                       aria-label="Clear search"
                       onClick={() => {
                         setSearchQuery('');
+                        setPreviewTrackId(null);
                         setSearchResults([]);
                       }}
                     >
@@ -688,64 +696,104 @@ export const ImportModal: React.FC<ImportModalProps> = ({
                     const isExisting =
                       existingTrackIds.has(track.id) || quickAddedIds.has(track.id);
                     const isQueued = drafts.some((d) => d.tempId === `search-${track.id}`);
+                    const isPreviewing = previewTrackId === track.id;
                     return (
                       <div
                         key={track.id}
-                        className={`spotify-result-row static ${isExisting ? 'duplicate' : ''}`}
+                        className={`spotify-result-item ${isPreviewing ? 'previewing' : ''}`}
                       >
-                        <div className="spotify-result-thumb">
-                          {track.artworkUrl ? (
-                            <img src={track.artworkUrl} alt="" />
-                          ) : (
-                            <Music size={16} />
-                          )}
-                        </div>
-                        <div className="spotify-result-meta">
-                          <div className="spotify-result-title">
-                            <span>{track.title}</span>
-                            {isExisting && (
-                              <span className="spotify-dup-pill">
-                                {quickAddedIds.has(track.id) ? 'ADDED' : 'IN MUSEUM'}
-                              </span>
-                            )}
-                          </div>
-                          <div className="spotify-result-sub">
-                            {track.composer || 'Unknown artist'}
-                            {track.album ? ` · ${track.album}` : ''}
-                            {track.year ? ` (${track.year})` : ''}
-                          </div>
-                        </div>
-                        <div className="spotify-result-right">
-                          <span className="spotify-result-dur">
-                            {formatDuration(track.durationMs)}
-                          </span>
+                        <div
+                          className={`spotify-result-row static ${isExisting ? 'duplicate' : ''}`}
+                        >
                           <button
                             type="button"
-                            className={`btn btn-sm ${isQueued ? 'btn-primary' : ''}`}
-                            onClick={() => handleToggleQueuedTrack(track)}
-                            title={isQueued ? 'Remove from import queue' : 'Select for batch import'}
+                            className="spotify-result-thumb spotify-thumb-btn"
+                            onClick={() =>
+                              setPreviewTrackId((curr) => (curr === track.id ? null : track.id))
+                            }
+                            title={isPreviewing ? 'Hide preview' : `Preview "${track.title}"`}
+                            aria-label={isPreviewing ? `Hide preview of ${track.title}` : `Preview ${track.title}`}
                           >
-                            {isQueued ? <Check size={12} /> : null}
-                            {isQueued ? 'Queued' : 'Select'}
-                          </button>
-                          <button
-                            type="button"
-                            className="btn btn-spotify btn-sm"
-                            onClick={() => handleQuickAddTrack(track)}
-                            disabled={quickAddedIds.has(track.id)}
-                            title="Add immediately to this museum"
-                          >
-                            {quickAddedIds.has(track.id) ? (
-                              <>
-                                <Check size={12} /> Added
-                              </>
+                            {track.artworkUrl ? (
+                              <img src={track.artworkUrl} alt="" />
                             ) : (
-                              <>
-                                <Plus size={12} /> Add
-                              </>
+                              <Music size={16} />
                             )}
+                            <span className="spotify-thumb-overlay" aria-hidden="true">
+                              {isPreviewing ? <X size={14} /> : <Play size={14} fill="currentColor" />}
+                            </span>
                           </button>
+                          <div className="spotify-result-meta">
+                            <div className="spotify-result-title">
+                              <span>{track.title}</span>
+                              {isExisting && (
+                                <span className="spotify-dup-pill">
+                                  {quickAddedIds.has(track.id) ? 'ADDED' : 'IN MUSEUM'}
+                                </span>
+                              )}
+                            </div>
+                            <div className="spotify-result-sub">
+                              {track.composer || 'Unknown artist'}
+                              {track.album ? ` · ${track.album}` : ''}
+                              {track.year ? ` (${track.year})` : ''}
+                            </div>
+                          </div>
+                          <div className="spotify-result-right">
+                            <span className="spotify-result-dur">
+                              {formatDuration(track.durationMs)}
+                            </span>
+                            <button
+                              type="button"
+                              className={`btn btn-sm ${isPreviewing ? 'btn-spotify' : 'btn-ghost'} spotify-preview-btn`}
+                              onClick={() =>
+                                setPreviewTrackId((curr) => (curr === track.id ? null : track.id))
+                              }
+                              title={isPreviewing ? 'Hide preview player' : `Listen to "${track.title}"`}
+                            >
+                              {isPreviewing ? <X size={12} /> : <Play size={12} />}
+                              {isPreviewing ? 'Hide' : 'Preview'}
+                            </button>
+                            <button
+                              type="button"
+                              className={`btn btn-sm ${isQueued ? 'btn-primary' : ''}`}
+                              onClick={() => handleToggleQueuedTrack(track)}
+                              title={isQueued ? 'Remove from import queue' : 'Select for batch import'}
+                            >
+                              {isQueued ? <Check size={12} /> : null}
+                              {isQueued ? 'Queued' : 'Select'}
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-spotify btn-sm"
+                              onClick={() => handleQuickAddTrack(track)}
+                              disabled={quickAddedIds.has(track.id)}
+                              title="Add immediately to this museum"
+                            >
+                              {quickAddedIds.has(track.id) ? (
+                                <>
+                                  <Check size={12} /> Added
+                                </>
+                              ) : (
+                                <>
+                                  <Plus size={12} /> Add
+                                </>
+                              )}
+                            </button>
+                          </div>
                         </div>
+                        {isPreviewing && (
+                          <div className="spotify-result-player">
+                            <iframe
+                              title={`Preview ${track.title}`}
+                              src={buildSpotifyEmbedUrl(track.id)}
+                              width="100%"
+                              height="80"
+                              frameBorder="0"
+                              allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture"
+                              loading="lazy"
+                            />
+                          </div>
+                        )}
                       </div>
                     );
                   })}

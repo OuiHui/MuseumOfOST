@@ -2,6 +2,7 @@ import React from 'react';
 import { ArrowDown, ArrowUp, Disc3, Trash2 } from 'lucide-react';
 import type { MuseumKind, OstEntry, SortDirection, SortField } from '../types/ost';
 import { completenessScore, formatDuration } from '../utils/spotify';
+import { ArtworkPoster } from './ArtworkPoster';
 
 interface ArchiveIndexTableProps {
   entries: OstEntry[];
@@ -78,16 +79,29 @@ export const ArchiveIndexTable: React.FC<ArchiveIndexTableProps> = ({
                   </span>
                 </td>
                 <td>
-                  <div className="index-title">
-                    {entry.title}{' '}
-                    {entry.spotifyTrackId && (
-                      <Disc3
-                        size={12}
-                        style={{ color: 'var(--spotify)', verticalAlign: 'middle', marginLeft: 4 }}
+                  <div className="index-track-cell">
+                    <div className="index-art-thumb">
+                      <ArtworkPoster
+                        artworkUrl={entry.artworkUrl}
+                        sourceTitle={subLabel === '—' ? '' : subLabel}
+                        title={entry.title}
+                        accentHue={entry.accentHue}
+                        showCaption={false}
                       />
-                    )}
+                    </div>
+                    <div className="index-track-text">
+                      <div className="index-title">
+                        <span>{entry.title}</span>
+                        {entry.spotifyTrackId && (
+                          <Disc3
+                            size={12}
+                            style={{ color: 'var(--spotify)', flexShrink: 0 }}
+                          />
+                        )}
+                      </div>
+                      <div className="index-film">{subLabel}</div>
+                    </div>
                   </div>
-                  <div className="index-film">{subLabel}</div>
                 </td>
                 <td style={{ color: 'var(--stone)' }}>{entry.composer || '—'}</td>
                 <td style={{ fontFamily: 'var(--font-mono)', fontSize: '0.75rem', color: 'var(--muted)' }}>

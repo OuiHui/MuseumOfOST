@@ -19,11 +19,13 @@ import {
   MoreVertical,
   Music,
   Plus,
+  Redo2,
   RotateCcw,
   Search,
   Shuffle,
   SlidersHorizontal,
   Trash2,
+  Undo2,
   UserRound,
   X,
 } from 'lucide-react';
@@ -106,8 +108,21 @@ const SORT_LABELS: Record<SortField, string> = {
   completeness: 'Notes Completeness',
 };
 
+const MAX_HISTORY = 30;
+
+interface HistorySnapshot {
+  entries: OstEntry[];
+  label: string;
+}
+
+interface EntriesHistory {
+  past: HistorySnapshot[];
+  future: HistorySnapshot[];
+}
+
 export default function App() {
   const [entries, setEntries] = useState<OstEntry[]>(() => loadEntries());
+  const [history, setHistory] = useState<EntriesHistory>({ past: [], future: [] });
   const [museums, setMuseums] = useState<MuseumConfig[]>(() => loadMuseums());
   const [activeMuseumId, setActiveMuseumId] = useState<string>(() => loadActiveMuseumId());
   const [spotifyAuth, setSpotifyAuth] = useState<SpotifyAuthConfig | null>(() => loadSpotifyAuth());
@@ -136,6 +151,10 @@ export default function App() {
   const switcherRef = useRef<HTMLDivElement | null>(null);
   const syncStatusRef = useRef(syncStatus);
   syncStatusRef.current = syncStatus;
+  const entriesRef = useRef(entries);
+  entriesRef.current = entries;
+  const historyRef = useRef(history);
+  historyRef.current = history;
 
   const activeMuseum = useMemo(
     () => museums.find((m) => m.id === activeMuseumId) ?? museums[0] ?? DEFAULT_MUSEUM,
@@ -282,7 +301,81 @@ export default function App() {
       });
   }, []);
 
-  // Close menus & modals on Escape / outside click
+  const syncEntriesDiff = (prev: OstEntry[], next: OstEntry[], context: string) => {
+    if (syncStatusRef.current !== 'cloud') return;
+    const prevMap = new Map(prev.map((item) => [item.id, item]));
+    const nextIds = new Set(next.map((item) => item.id));
+    const deleted = prev.filter((item) => !nextIds.has(item.id));
+    const changed = next.filter((item) => prevMap.get(item.id) !== item);
+
+    if (deleted.length === 1 && changed.length === 0) {
+      void deleteRemoteEntry(deleted[0].id).then((res) => handleApiWriteResult(res, context));
+    } else if (changed.length === 1 && deleted.length === 0) {
+      void saveRemoteEntry(changed[0]).then((res) => handleApiWriteResult(res, context));
+    } else if (changed.length > 0 || deleted.length > 0) {
+      void replaceRemoteEntries(next).then((res) => handleApiWriteResult(res, context));
+    }
+  };
+
+  const commitEntriesChange = (next: OstEntry[], label: string) => {
+    const prev = entriesRef.current;
+    const nextHistory: EntriesHistory = {
+      past: [...historyRef.current.past.slice(-(MAX_HISTORY - 1)), { entries: prev, label }],
+      future: [],
+    };
+    entriesRef.current = next;
+    historyRef.current = nextHistory;
+    setEntries(next);
+    setHistory(nextHistory);
+  };
+
+  const clearEntriesHistory = () => {
+    const empty: EntriesHistory = { past: [], future: [] };
+    historyRef.current = empty;
+    setHistory(empty);
+  };
+
+  const handleUndo = () => {
+    const { past, future } = historyRef.current;
+    if (past.length === 0) return;
+    const snapshot = past[past.length - 1];
+    const current = entriesRef.current;
+    const nextHistory: EntriesHistory = {
+      past: past.slice(0, -1),
+      future: [{ entries: current, label: snapshot.label }, ...future.slice(0, MAX_HISTORY - 1)],
+    };
+    entriesRef.current = snapshot.entries;
+    historyRef.current = nextHistory;
+    setEntries(snapshot.entries);
+    setHistory(nextHistory);
+    if (selectedEntryId && !snapshot.entries.some((e) => e.id === selectedEntryId)) {
+      setSelectedEntryId(null);
+    }
+    syncEntriesDiff(current, snapshot.entries, 'undo change');
+    showToast(`Undid: ${snapshot.label}`);
+  };
+
+  const handleRedo = () => {
+    const { past, future } = historyRef.current;
+    if (future.length === 0) return;
+    const snapshot = future[0];
+    const current = entriesRef.current;
+    const nextHistory: EntriesHistory = {
+      past: [...past.slice(-(MAX_HISTORY - 1)), { entries: current, label: snapshot.label }],
+      future: future.slice(1),
+    };
+    entriesRef.current = snapshot.entries;
+    historyRef.current = nextHistory;
+    setEntries(snapshot.entries);
+    setHistory(nextHistory);
+    if (selectedEntryId && !snapshot.entries.some((e) => e.id === selectedEntryId)) {
+      setSelectedEntryId(null);
+    }
+    syncEntriesDiff(current, snapshot.entries, 'redo change');
+    showToast(`Redid: ${snapshot.label}`);
+  };
+
+  // Close menus & modals on Escape / outside click, and support Undo / Redo shortcuts
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -298,6 +391,34 @@ export default function App() {
           setMenuOpen(false);
         } else if (switcherOpen) {
           setSwitcherOpen(false);
+        }
+        return;
+      }
+
+      const target = e.target as HTMLElement | null;
+      const isTyping =
+        target instanceof HTMLInputElement ||
+        target instanceof HTMLTextAreaElement ||
+        target instanceof HTMLSelectElement ||
+        Boolean(target?.isContentEditable);
+      const modalBlocksShortcuts =
+        editingEntry !== null || managingMuseum !== 'closed' || importOpen;
+      if (isTyping || modalBlocksShortcuts) return;
+
+      const key = e.key.toLowerCase();
+      const mod = e.ctrlKey || e.metaKey;
+      if (mod && !e.altKey && key === 'z' && !e.shiftKey) {
+        if (historyRef.current.past.length > 0) {
+          e.preventDefault();
+          handleUndo();
+        }
+      } else if (
+        (mod && !e.altKey && key === 'z' && e.shiftKey) ||
+        (e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey && key === 'y')
+      ) {
+        if (historyRef.current.future.length > 0) {
+          e.preventDefault();
+          handleRedo();
         }
       }
     };
@@ -315,6 +436,7 @@ export default function App() {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('mousedown', onClickOutside);
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [managingMuseum, editingEntry, importOpen, selectedEntryId, menuOpen, switcherOpen]);
 
   // Facets & stats derived from active museum's collection
@@ -539,7 +661,9 @@ export default function App() {
     const nextMuseums = museums.filter((m) => m.id !== museumId);
     const nextEntries = entries.filter((e) => getEntryMuseumId(e) !== museumId);
     setMuseums(nextMuseums);
+    entriesRef.current = nextEntries;
     setEntries(nextEntries);
+    clearEntriesHistory();
     if (activeMuseumId === museumId) {
       setActiveMuseumId(nextMuseums[0]?.id ?? DEFAULT_MUSEUM_ID);
       setSelectedEntryId(null);
@@ -559,67 +683,75 @@ export default function App() {
 
   // Mutations
   const handleSaveEntry = (entry: OstEntry, isNew: boolean) => {
-    setEntries((prev) =>
-      isNew ? [entry, ...prev] : prev.map((item) => (item.id === entry.id ? entry : item)),
+    const current = entriesRef.current;
+    const next = isNew
+      ? [entry, ...current]
+      : current.map((item) => (item.id === entry.id ? entry : item));
+    commitEntriesChange(next, `${isNew ? 'Added' : 'Updated'} "${entry.title}"`);
+    showToast(
+      isNew ? `Added "${entry.title}" (${entry.catalogNumber})` : `Updated "${entry.title}"`,
+      handleUndo,
     );
-    showToast(isNew ? `Added "${entry.title}" (${entry.catalogNumber})` : `Updated "${entry.title}"`);
     if (syncStatusRef.current === 'cloud') {
       void saveRemoteEntry(entry).then((res) => handleApiWriteResult(res, 'save exhibit'));
     }
   };
 
   const handleDeleteEntry = (id: string) => {
-    const idx = entries.findIndex((e) => e.id === id);
-    if (idx === -1) return;
-    const target = entries[idx];
-    setEntries((prev) => prev.filter((item) => item.id !== id));
+    const current = entriesRef.current;
+    const target = current.find((e) => e.id === id);
+    if (!target) return;
+    const next = current.filter((item) => item.id !== id);
+    commitEntriesChange(next, `Removed "${target.title}"`);
     if (selectedEntryId === id) setSelectedEntryId(null);
     if (syncStatusRef.current === 'cloud') {
       void deleteRemoteEntry(id).then((res) => handleApiWriteResult(res, 'delete exhibit'));
     }
-    showToast(`Removed "${target.title}" from archive`, () => {
-      setEntries((prev) => {
-        if (prev.some((e) => e.id === target.id)) return prev;
-        const next = [...prev];
-        next.splice(Math.min(idx, next.length), 0, target);
-        return next;
-      });
-      if (syncStatusRef.current === 'cloud') {
-        void saveRemoteEntry(target).then((res) => handleApiWriteResult(res, 'restore exhibit'));
-      }
-    });
+    showToast(`Removed "${target.title}" from archive`, handleUndo);
   };
 
   const handleImportEntries = (newItems: OstEntry[], sourceLabel: string) => {
-    setEntries((prev) => [...newItems, ...prev]);
+    const next = [...newItems, ...entriesRef.current];
+    commitEntriesChange(
+      next,
+      `Imported ${newItems.length} track${newItems.length === 1 ? '' : 's'}`,
+    );
     setActiveTab('unannotated');
-    showToast(`Imported ${newItems.length} track${newItems.length === 1 ? '' : 's'} from ${sourceLabel}`);
+    showToast(
+      `Imported ${newItems.length} track${newItems.length === 1 ? '' : 's'} from ${sourceLabel}`,
+      handleUndo,
+    );
     if (syncStatusRef.current === 'cloud') {
       void upsertRemoteEntries(newItems).then((res) => handleApiWriteResult(res, 'import tracks'));
     }
   };
 
   const handleQuickAddEntry = (entry: OstEntry) => {
-    setEntries((prev) => [entry, ...prev]);
-    showToast(`Added "${entry.title}" (${entry.catalogNumber})`);
+    const next = [entry, ...entriesRef.current];
+    commitEntriesChange(next, `Added "${entry.title}"`);
+    showToast(`Added "${entry.title}" (${entry.catalogNumber})`, handleUndo);
     if (syncStatusRef.current === 'cloud') {
       void saveRemoteEntry(entry).then((res) => handleApiWriteResult(res, 'add track'));
     }
   };
 
   const handleReplaceAllEntries = (next: OstEntry[], backupMuseums?: MuseumConfig[]) => {
-    setEntries(next);
     if (backupMuseums && backupMuseums.length > 0) {
       const cleanMuseums = ensureDefaultMuseum(backupMuseums);
       setMuseums(cleanMuseums);
       if (!cleanMuseums.some((m) => m.id === activeMuseumId)) {
         setActiveMuseumId(cleanMuseums[0].id);
       }
+      entriesRef.current = next;
+      setEntries(next);
+      clearEntriesHistory();
       if (syncStatusRef.current === 'cloud') {
         void saveRemoteMuseums(cleanMuseums).then((res) => {
           if (res.status !== 'unavailable') handleApiWriteResult(res, 'restore museums');
         });
       }
+    } else {
+      commitEntriesChange(next, `Restored ${next.length} exhibits`);
     }
     showToast(`Loaded ${next.length} exhibits from backup`);
     if (syncStatusRef.current === 'cloud') {
@@ -672,10 +804,10 @@ export default function App() {
       )
     ) {
       const seedIds = new Set(SEED_ENTRIES.map((s) => s.id));
-      const others = entries.filter((e) => !seedIds.has(e.id));
+      const others = entriesRef.current.filter((e) => !seedIds.has(e.id));
       const next = [...others, ...SEED_ENTRIES];
-      setEntries(next);
-      showToast('Starter museum exhibits restored');
+      commitEntriesChange(next, 'Restored starter exhibits');
+      showToast('Starter museum exhibits restored', handleUndo);
       if (syncStatusRef.current === 'cloud') {
         void replaceRemoteEntries(next).then((res) =>
           handleApiWriteResult(res, 'restore starter exhibits'),
@@ -688,9 +820,9 @@ export default function App() {
     setMenuOpen(false);
     const label = museums.length > 1 ? `from "${activeMuseum.name}"` : 'from your museum';
     if (window.confirm(`Clear every track ${label}? Consider exporting JSON first.`)) {
-      const remaining = entries.filter((e) => getEntryMuseumId(e) !== activeMuseum.id);
-      setEntries(remaining);
-      showToast(`Cleared "${activeMuseum.name}"`);
+      const remaining = entriesRef.current.filter((e) => getEntryMuseumId(e) !== activeMuseum.id);
+      commitEntriesChange(remaining, `Cleared "${activeMuseum.name}"`);
+      showToast(`Cleared "${activeMuseum.name}"`, handleUndo);
       if (syncStatusRef.current === 'cloud') {
         void replaceRemoteEntries(remaining).then((res) => handleApiWriteResult(res, 'clear archive'));
       }
@@ -845,6 +977,36 @@ export default function App() {
           </nav>
 
           <div className="topbar-actions">
+            <div className="history-btn-group" role="group" aria-label="Undo and redo">
+              <button
+                type="button"
+                className="btn btn-ghost btn-icon"
+                onClick={handleUndo}
+                disabled={history.past.length === 0}
+                title={
+                  history.past.length > 0
+                    ? `Undo: ${history.past[history.past.length - 1].label} (Ctrl+Z)`
+                    : 'Undo (Ctrl+Z)'
+                }
+                aria-label="Undo"
+              >
+                <Undo2 size={15} />
+              </button>
+              <button
+                type="button"
+                className="btn btn-ghost btn-icon"
+                onClick={handleRedo}
+                disabled={history.future.length === 0}
+                title={
+                  history.future.length > 0
+                    ? `Redo: ${history.future[0].label} (Ctrl+Y / Ctrl+Shift+Z)`
+                    : 'Redo (Ctrl+Y / Ctrl+Shift+Z)'
+                }
+                aria-label="Redo"
+              >
+                <Redo2 size={15} />
+              </button>
+            </div>
             <button
               type="button"
               className="btn btn-spotify btn-sm"
