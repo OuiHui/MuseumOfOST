@@ -2640,12 +2640,36 @@ button.spotify-result-row:hover {
 
 .spotify-thumb-btn:hover .spotify-thumb-overlay,
 .spotify-thumb-btn:focus-visible .spotify-thumb-overlay,
+.spotify-thumb-overlay.visible,
 .spotify-result-item.previewing .spotify-thumb-overlay {
   opacity: 1;
 }
 
+.spotify-thumb-btn.active {
+  box-shadow: 0 0 0 2px var(--spotify);
+}
+
 .spotify-result-item.previewing .spotify-thumb-overlay {
   color: var(--spotify);
+}
+
+.spotify-preview-progress {
+  height: 2px;
+  width: 100%;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+
+.spotify-preview-progress-bar {
+  height: 100%;
+  background: var(--spotify);
+  transition: width 0.18s linear;
+}
+
+.spotify-no-preview-hint {
+  font-size: 0.7rem;
+  color: var(--muted);
+  margin-bottom: 0.35rem;
 }
 
 .spotify-result-thumb img {

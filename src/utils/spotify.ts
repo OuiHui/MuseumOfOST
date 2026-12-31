@@ -406,6 +406,7 @@ export async function searchSpotifyTracks(
         id?: string;
         name?: string;
         duration_ms?: number;
+        preview_url?: string | null;
         external_urls?: { spotify?: string };
         artists?: Array<{ name: string }>;
         album?: {
@@ -431,6 +432,7 @@ export async function searchSpotifyTracks(
       durationMs: t.duration_ms ?? null,
       artworkUrl: images[0]?.url ?? images[1]?.url ?? '',
       spotifyUrl: t.external_urls?.spotify ?? `https://open.spotify.com/track/${t.id}`,
+      previewUrl: t.preview_url ?? null,
     });
   }
 

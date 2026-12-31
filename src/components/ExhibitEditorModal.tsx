@@ -4,6 +4,7 @@ import {
   ExternalLink,
   Loader2,
   Music,
+  Pause,
   Play,
   RefreshCw,
   Search,
@@ -25,6 +26,7 @@ import type {
   SpotifyAuthConfig,
   SpotifyTrackSearchResult,
 } from '../types/ost';
+import { useTrackAudioPreview } from '../utils/audioPreview';
 import { hashToWarmHue } from '../utils/csv';
 import {
   buildSpotifySearchUrl,
@@ -104,8 +106,8 @@ export const ExhibitEditorModal: React.FC<ExhibitEditorModalProps> = ({
   const [fetchingOEmbed, setFetchingOEmbed] = useState(false);
   const [searchingSpotify, setSearchingSpotify] = useState(false);
   const [searchResults, setSearchResults] = useState<SpotifyTrackSearchResult[]>([]);
-  const [previewTrackId, setPreviewTrackId] = useState<string | null>(null);
   const [searchError, setSearchError] = useState('');
+  const audioPreview = useTrackAudioPreview(searchResults);
   const [lookupMessage, setLookupMessage] = useState('');
   const [formError, setFormError] = useState('');
 
@@ -201,7 +203,7 @@ export const ExhibitEditorModal: React.FC<ExhibitEditorModalProps> = ({
 
     setSearchingSpotify(true);
     setSearchError('');
-    setPreviewTrackId(null);
+    audioPreview.stop();
     try {
       const token = await getValidSpotifyToken(spotifyAuth, onUpdateSpotifyAuth);
       const results = await searchSpotifyTracks(token, q, {
@@ -292,7 +294,7 @@ export const ExhibitEditorModal: React.FC<ExhibitEditorModalProps> = ({
     if (track.artworkUrl) {
       setArtworkUrl(track.artworkUrl);
     }
-    setPreviewTrackId(null);
+    audioPreview.stop();
     setSearchResults([]);
     setSearchError('');
     setLookupMessage(
@@ -458,7 +460,7 @@ export const ExhibitEditorModal: React.FC<ExhibitEditorModalProps> = ({
                       aria-label="Clear Spotify field"
                       onClick={() => {
                         setSpotifyInput('');
-                        setPreviewTrackId(null);
+                        audioPreview.stop();
                         setSearchResults([]);
                         setSearchError('');
                         setLookupMessage('');
@@ -546,32 +548,54 @@ export const ExhibitEditorModal: React.FC<ExhibitEditorModalProps> = ({
                 <div className="spotify-search-results" role="list" aria-label="Spotify search results">
                   {searchResults.map((track) => {
                     const alreadyInMuseum = existingTrackIds.has(track.id);
-                    const isPreviewing = previewTrackId === track.id;
+                    const isPlaying = audioPreview.playingTrackId === track.id;
+                    const isLoadingPreview = audioPreview.loadingTrackId === track.id;
+                    const isFallbackEmbed = audioPreview.fallbackEmbedId === track.id;
+                    const isActive = isPlaying || isLoadingPreview || isFallbackEmbed;
                     return (
                       <div
                         key={track.id}
                         role="listitem"
-                        className={`spotify-result-item ${isPreviewing ? 'previewing' : ''}`}
+                        className={`spotify-result-item ${isActive ? 'previewing' : ''}`}
                       >
                         <div
                           className={`spotify-result-row static ${alreadyInMuseum ? 'duplicate' : ''}`}
                         >
                           <button
                             type="button"
-                            className="spotify-result-thumb spotify-thumb-btn"
-                            onClick={() =>
-                              setPreviewTrackId((curr) => (curr === track.id ? null : track.id))
+                            className={`spotify-result-thumb spotify-thumb-btn ${isActive ? 'active' : ''}`}
+                            onClick={() => void audioPreview.toggleTrack(track)}
+                            title={
+                              isPlaying
+                                ? `Pause "${track.title}"`
+                                : isLoadingPreview
+                                  ? `Loading preview of "${track.title}"...`
+                                  : `Click cover to preview "${track.title}"`
                             }
-                            title={isPreviewing ? 'Hide preview' : `Preview "${track.title}"`}
-                            aria-label={isPreviewing ? `Hide preview of ${track.title}` : `Preview ${track.title}`}
+                            aria-label={
+                              isPlaying
+                                ? `Pause ${track.title}`
+                                : `Play preview of ${track.title}`
+                            }
                           >
                             {track.artworkUrl ? (
                               <img src={track.artworkUrl} alt="" />
                             ) : (
                               <Music size={16} />
                             )}
-                            <span className="spotify-thumb-overlay" aria-hidden="true">
-                              {isPreviewing ? <X size={14} /> : <Play size={14} fill="currentColor" />}
+                            <span
+                              className={`spotify-thumb-overlay ${isActive ? 'visible' : ''}`}
+                              aria-hidden="true"
+                            >
+                              {isLoadingPreview ? (
+                                <Loader2 size={15} className="spin" />
+                              ) : isPlaying ? (
+                                <Pause size={15} fill="currentColor" />
+                              ) : isFallbackEmbed ? (
+                                <X size={15} />
+                              ) : (
+                                <Play size={15} fill="currentColor" />
+                              )}
                             </span>
                           </button>
                           <div
@@ -597,17 +621,6 @@ export const ExhibitEditorModal: React.FC<ExhibitEditorModalProps> = ({
                             </span>
                             <button
                               type="button"
-                              className={`btn btn-sm ${isPreviewing ? 'btn-spotify' : 'btn-ghost'} spotify-preview-btn`}
-                              onClick={() =>
-                                setPreviewTrackId((curr) => (curr === track.id ? null : track.id))
-                              }
-                              title={isPreviewing ? 'Hide preview player' : `Listen to "${track.title}"`}
-                            >
-                              {isPreviewing ? <X size={12} /> : <Play size={12} />}
-                              {isPreviewing ? 'Hide' : 'Preview'}
-                            </button>
-                            <button
-                              type="button"
                               className="btn btn-spotify btn-sm"
                               onClick={() => handleSelectSearchResult(track)}
                             >
@@ -615,8 +628,19 @@ export const ExhibitEditorModal: React.FC<ExhibitEditorModalProps> = ({
                             </button>
                           </div>
                         </div>
-                        {isPreviewing && (
+                        {isPlaying && (
+                          <div className="spotify-preview-progress" aria-hidden="true">
+                            <div
+                              className="spotify-preview-progress-bar"
+                              style={{ width: `${Math.max(2, audioPreview.progress * 100)}%` }}
+                            />
+                          </div>
+                        )}
+                        {isFallbackEmbed && (
                           <div className="spotify-result-player">
+                            <div className="spotify-no-preview-hint">
+                              Direct audio preview unavailable — use the Spotify player below:
+                            </div>
                             <SpotifyMiniEmbed
                               trackId={track.id}
                               title={`Preview ${track.title}`}

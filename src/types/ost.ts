@@ -107,6 +107,7 @@ export interface SpotifyTrackSearchResult {
   durationMs: number | null;
   artworkUrl: string;
   spotifyUrl: string;
+  previewUrl?: string | null;
 }
 
 export interface ImportedTrackDraft {
